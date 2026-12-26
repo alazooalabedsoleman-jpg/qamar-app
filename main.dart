@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'watch.dart';
 
 const moon = Color(0xFFFFD877);
 const night = Color(0xFF0D1028);
@@ -597,14 +598,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tile(Icons.chat_bubble_outline, 'التواصل', 'دردشة ومكالمات', 2),
       ]);
 
-  Widget soon(IconData icon, String text) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 70, color: moon),
-          const SizedBox(height: 12),
-          Text(text),
-        ]),
-      );
-
   Widget account() => Screen(children: [
         Center(child: avatar(widget.profile['photo'], 48)),
         Text('${widget.profile['name']}\n@${widget.profile['username']}',
@@ -616,7 +609,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final pages = [
       home(),
-      soon(Icons.movie_outlined, 'المشاهدة جاية بالمرحلة الجاية'),
+      WatchTab(uid: widget.uid, links: links),
       FriendsTab(uid: widget.uid, links: links),
       account(),
     ];
