@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:app_links/app_links.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'home.dart';
 import 'watch.dart';
 
@@ -16,8 +18,18 @@ const card = Color(0xFF181C40);
 FirebaseAuth get auth => FirebaseAuth.instance;
 FirebaseFirestore get db => FirebaseFirestore.instance;
 
+final navigatorKey = GlobalKey<NavigatorState>();
+
+// Simple language switch: true = English. Covers the main screens/labels,
+// not every string in the app.
+final english = ValueNotifier<bool>(false);
+// Pass the Arabic text, then its English translation.
+String t(String ar, String en) => english.value ? en : ar;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  english.value = prefs.getBool('english') ?? false;
   await Firebase.initializeApp(
     options: const FirebaseOptions(
       apiKey: 'AIzaSyBIij2cznli3XFdcwQQabQ2u8AhadcOfpA',
@@ -31,6 +43,12 @@ Future<void> main() async {
   runApp(const QamarApp());
 }
 
+Future<void> setEnglish(bool value) async {
+  english.value = value;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('english', value);
+}
+
 class QamarApp extends StatelessWidget {
   const QamarApp({super.key});
 
@@ -38,21 +56,25 @@ class QamarApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = ColorScheme.fromSeed(seedColor: moon, brightness: Brightness.dark)
         .copyWith(primary: moon, onPrimary: night, surface: night);
-    return MaterialApp(
-      title: 'Qamar',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: scheme,
-        scaffoldBackgroundColor: night,
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: card,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+    return ValueListenableBuilder<bool>(
+      valueListenable: english,
+      builder: (context, isEnglish, _) => MaterialApp(
+        navigatorKey: navigatorKey,
+        title: 'Qamar',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          colorScheme: scheme,
+          scaffoldBackgroundColor: night,
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: card,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          ),
         ),
+        builder: (context, child) => Directionality(
+            textDirection: isEnglish ? TextDirection.ltr : TextDirection.rtl, child: child!),
+        home: const Gate(),
       ),
-      builder: (context, child) =>
-          Directionality(textDirection: TextDirection.rtl, child: child!),
-      home: const Gate(),
     );
   }
 }
@@ -486,13 +508,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int tab = 0;
   List<Link> links = [];
   StreamSubscription? sub;
+  StreamSubscription? linkSub;
   Timer? timer;
   bool first = true;
+
+  // A tapped invite link (qamar://join/CODE, or a web link to the same path)
+  // should open the app straight into that room.
+  Future<void> openInviteLink(Uri uri) async {
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final i = segments.indexOf('join');
+    if (i == -1 || i + 1 >= segments.length) return;
+    final code = segments[i + 1].toUpperCase();
+    if (!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) return;
+    try {
+      final room = await db.doc('codes/$code').get();
+      if (!room.exists || !mounted) return;
+      navigatorKey.currentState?.push(MaterialPageRoute(
+          builder: (_) => WatchPage(
+              pair: code,
+              me: widget.uid,
+              name: code,
+              myName: '${widget.profile['name']}',
+              code: true,
+              links: links)));
+    } catch (_) {}
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final appLinks = AppLinks();
+    appLinks.getInitialLink().then((uri) {
+      if (uri != null) openInviteLink(uri);
+    }).catchError((_) {});
+    linkSub = appLinks.uriLinkStream.listen(openInviteLink, onError: (_) {});
     timer = Timer.periodic(const Duration(seconds: 30), (_) {
       beat();
       if (mounted) setState(() {});
@@ -548,6 +598,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     sub?.cancel();
+    linkSub?.cancel();
     timer?.cancel();
     super.dispose();
   }
@@ -577,15 +628,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
-          const NavigationDestination(icon: Icon(Icons.movie_outlined), label: 'المشاهدة'),
+          NavigationDestination(
+              icon: const Icon(Icons.home_outlined), label: t('الرئيسية', 'Home')),
+          NavigationDestination(
+              icon: const Icon(Icons.movie_outlined), label: t('المشاهدة', 'Watch')),
           NavigationDestination(
               icon: Badge(
                   isLabelVisible: requests > 0,
                   label: Text('$requests'),
                   child: const Icon(Icons.chat_bubble_outline)),
-              label: 'التواصل'),
-          const NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
+              label: t('التواصل', 'Chats')),
+          NavigationDestination(
+              icon: const Icon(Icons.settings_outlined), label: t('الإعدادات', 'Settings')),
         ],
       ),
     );
@@ -1291,7 +1345,8 @@ class _SettingsTabState extends State<SettingsTab> {
 
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('الإعدادات', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+        Text(t('الإعدادات', 'Settings'),
+            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
         const SizedBox(height: 16),
         Center(child: avatar(widget.profile['photo'], 48)),
         const SizedBox(height: 8),
@@ -1299,15 +1354,29 @@ class _SettingsTabState extends State<SettingsTab> {
             textAlign: TextAlign.center, style: const TextStyle(fontSize: 19)),
         const SizedBox(height: 16),
         group([
-          item(Icons.person_outline, 'إدارة الملف الشخصي',
+          item(Icons.person_outline, t('إدارة الملف الشخصي', 'Manage profile'),
               () => open(EditProfilePage(uid: widget.uid, profile: widget.profile))),
-          item(Icons.lock_outline, 'تغيير كلمة المرور', () => open(const PasswordPage())),
+          item(Icons.lock_outline, t('تغيير كلمة المرور', 'Change password'),
+              () => open(const PasswordPage())),
+        ]),
+        const SizedBox(height: 12),
+        group([
+          ValueListenableBuilder<bool>(
+            valueListenable: english,
+            builder: (context, isEnglish, _) => SwitchListTile(
+              secondary: const Icon(Icons.language, color: moon),
+              title: Text(t('اللغة الإنكليزية', 'English language')),
+              value: isEnglish,
+              onChanged: setEnglish,
+            ),
+          ),
         ]),
         const SizedBox(height: 12),
         group([
           item(Icons.delete_outline,
-              'حذف الكاش (${(size / (1024 * 1024)).toStringAsFixed(1)} MB)', clearCache),
-          item(Icons.logout, 'تسجيل الخروج', () => auth.signOut()),
+              '${t('حذف الكاش', 'Clear cache')} (${(size / (1024 * 1024)).toStringAsFixed(1)} MB)',
+              clearCache),
+          item(Icons.logout, t('تسجيل الخروج', 'Sign out'), () => auth.signOut()),
         ]),
       ]);
 }
