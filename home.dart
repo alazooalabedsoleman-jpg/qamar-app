@@ -210,20 +210,20 @@ class _LibraryHomeState extends State<LibraryHome> {
         child: InkWell(
           borderRadius: BorderRadius.circular(22),
           onTap: widget.onParty,
-          child: const Padding(
-            padding: EdgeInsets.all(20),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(t('سهرة مع أصحابك', 'Watch with friends'),
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: moon)),
-                  SizedBox(height: 6),
-                  Text('احضروا سوا من موبايلك أو من رابط'),
-                  SizedBox(height: 10),
-                  Text('ابدأ سهرة ←', style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: moon)),
+                  const SizedBox(height: 6),
+                  const Text('احضروا سوا من موبايلك أو من رابط'),
+                  const SizedBox(height: 10),
+                  const Text('ابدأ سهرة ←', style: TextStyle(fontWeight: FontWeight.bold)),
                 ]),
               ),
-              Icon(Icons.nightlight_round, size: 64, color: moon),
+              const Icon(Icons.nightlight_round, size: 64, color: moon),
             ]),
           ),
         ),
