@@ -21,6 +21,15 @@ const pieceSize = 16 * 1024;
 // Film chosen by the host, kept while the app is running.
 final Map<String, String> localFilms = {};
 
+// A video picked in the library, used instead of asking again.
+String? presetFilm;
+
+// Only copies made by the app may be deleted, never the person's own videos.
+bool isOurCopy(String path) =>
+    path.contains('com.qamar.watch') &&
+    !path.startsWith('/storage/') &&
+    !path.startsWith('/sdcard/');
+
 const rtcConfig = <String, dynamic>{
   'iceServers': [
     {'urls': 'stun:stun.l.google.com:19302'}
@@ -820,7 +829,11 @@ class _WatchPageState extends State<WatchPage> {
     if (!started) {
       started = true;
       final start = widget.start;
-      if (start != null && canChoose && d?['mode'] == null) unawaited(act(start));
+      if (start != null && canChoose && d?['mode'] == null) {
+        unawaited(act(start));
+      } else {
+        presetFilm = null;
+      }
     }
     if (d == null || d['mode'] == null) {
       cleanCopies();
@@ -999,6 +1012,11 @@ class _WatchPageState extends State<WatchPage> {
   }
 
   Future<String?> pickFilm() async {
+    final preset = presetFilm;
+    if (preset != null) {
+      presetFilm = null;
+      return preset;
+    }
     setState(() {
       busy = true;
       status = 'عم جهّز الفيلم... الملف الكبير بدو وقت';
@@ -1072,7 +1090,7 @@ class _WatchPageState extends State<WatchPage> {
         await watching.cancel();
       }
       await create({'mode': 'upload', 'url': await ref.getDownloadURL(), 'path': target});
-      await file.delete();
+      if (isOurCopy(file.path)) await file.delete();
     } catch (_) {
       if (mounted) say(context, 'ما زبط الرفع. تأكد إنو Storage مفعّل ومنشورة قواعده');
     }
@@ -1218,7 +1236,7 @@ class _WatchPageState extends State<WatchPage> {
       } else {
         await room.delete();
       }
-      if (path != null) await File(path).delete();
+      if (path != null && isOurCopy(path)) await File(path).delete();
     } catch (_) {
       if (mounted) say(context, 'ما انحذف، جرّب مرة تانية');
     }
@@ -1322,7 +1340,9 @@ class _WatchPageState extends State<WatchPage> {
             stream: messages,
             builder: (context, snap) {
               final docs = (snap.data?.docs ?? [])
-                  .where((d) => '${d.data()['text'] ?? ''}'.isNotEmpty)
+                  .where((d) =>
+                      '${d.data()['text'] ?? ''}'.isNotEmpty &&
+                      (widget.code || visibleMessage(d.data(), widget.me)))
                   .toList();
               return ListView.builder(
                 reverse: true,
