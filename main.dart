@@ -609,7 +609,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final pages = [
       home(),
-      WatchTab(uid: widget.uid, links: links),
+      WatchTab(uid: widget.uid, myName: '${widget.profile['name']}', links: links),
       FriendsTab(uid: widget.uid, links: links),
       account(),
     ];
