@@ -17,6 +17,7 @@ import 'main.dart';
 
 const chunkSize = 128 * 1024;
 const pieceSize = 16 * 1024;
+const prerollChunks = 60; // ~7.5MB warm-up before playback starts
 
 // Film chosen by the host, kept while the app is running.
 final Map<String, String> localFilms = {};
@@ -126,6 +127,7 @@ class Pending {
 class FilmReceiver {
   FilmReceiver(this.size);
   final int size;
+  void Function(double)? onPreroll;
   RTCPeerConnection? pc;
   RTCDataChannel? channel;
   HttpServer? server;
@@ -182,7 +184,7 @@ class FilmReceiver {
     });
     future.ignore();
     cache[index] = future;
-    while (cache.length > 240) {
+    while (cache.length > 500) {
       cache.remove(cache.keys.first);
     }
     return future;
@@ -190,6 +192,13 @@ class FilmReceiver {
 
   Future<Uri> start() async {
     await ready.future.timeout(const Duration(seconds: 60));
+    // Warm up a buffer before playback starts, so a later network dip is absorbed
+    // by data already sitting on the phone instead of stalling the player.
+    final total = min(prerollChunks, (size / chunkSize).ceil());
+    for (var i = 0; i < total && !closed; i++) {
+      await chunk(i).timeout(const Duration(seconds: 20), onTimeout: () => Uint8List(0));
+      onPreroll?.call((i + 1) / total);
+    }
     final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server = s;
     s.listen(handle);
@@ -215,7 +224,7 @@ class FilmReceiver {
       var at = from;
       while (at <= to && !closed) {
         final index = at ~/ chunkSize;
-        for (var i = 1; i <= 8 && (index + i) * chunkSize < size; i++) {
+        for (var i = 1; i <= 20 && (index + i) * chunkSize < size; i++) {
           chunk(index + i);
         }
         final data = await chunk(index);
@@ -386,7 +395,7 @@ class Stars extends StatefulWidget {
 
 class _StarsState extends State<Stars> with SingleTickerProviderStateMixin {
   late final AnimationController clock =
-      AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+      AnimationController(vsync: this, duration: const Duration(seconds: 12))..repeat();
 
   @override
   void dispose() {
@@ -405,11 +414,24 @@ class StarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final random = Random(7);
-    for (var i = 0; i < 45; i++) {
+    for (var i = 0; i < 70; i++) {
       final at = Offset(random.nextDouble() * size.width, random.nextDouble() * size.height);
-      final glow = 0.5 + 0.5 * sin((clock.value + random.nextDouble()) * 2 * pi);
-      canvas.drawCircle(at, 0.8 + random.nextDouble() * 1.8,
-          Paint()..color = moon.withAlpha((40 + 150 * glow).round()));
+      // Each star drifts to its own slow rhythm so the field never looks synced.
+      final speed = 0.4 + random.nextDouble() * 1.1;
+      final phase = random.nextDouble() * 2 * pi;
+      final twinkle = (sin(clock.value * 2 * pi * speed + phase) + 1) / 2;
+      final glow = pow(twinkle, 2).toDouble();
+      final drift = sin(clock.value * 2 * pi * 0.1 + phase) * 3;
+      final radius = 0.6 + random.nextDouble() * 1.6;
+      canvas.drawCircle(
+        at + Offset(0, drift),
+        radius + glow * 1.2,
+        Paint()
+          ..color = moon.withAlpha((25 + 190 * glow).round())
+          ..maskFilter = glow > 0.6
+              ? const MaskFilter.blur(BlurStyle.normal, 1.2)
+              : null,
+      );
     }
   }
 
@@ -700,6 +722,11 @@ class _WatchPageState extends State<WatchPage> {
   bool downloading = false;
   bool started = false;
   double? downloaded;
+  bool showControls = true;
+  Timer? hideTimer;
+  int lastBubbleAt = 0;
+  String? bubbleText;
+  Timer? bubbleTimer;
 
   bool get isHost => data?['host'] == widget.me;
   bool get canChoose => !widget.code || data?['owner'] == widget.me;
@@ -715,6 +742,20 @@ class _WatchPageState extends State<WatchPage> {
     beat = Timer.periodic(const Duration(seconds: 5), (_) {
       if (isHost && video?.isPlaying == true) publish();
     });
+    messages.listen((snap) {
+      if (!mounted || snap.docs.isEmpty) return;
+      final m = snap.docs.first.data();
+      final at = (m['at'] as num?)?.toInt() ?? 0;
+      final text = '${m['text'] ?? ''}';
+      if (text.isEmpty || m['from'] == widget.me || at <= lastBubbleAt) return;
+      lastBubbleAt = at;
+      final who = '${m['name'] ?? widget.name}';
+      bubbleTimer?.cancel();
+      setState(() => bubbleText = '$who: $text');
+      bubbleTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => bubbleText = null);
+      });
+    });
   }
 
   @override
@@ -723,6 +764,8 @@ class _WatchPageState extends State<WatchPage> {
     WakelockPlus.disable();
     sub?.cancel();
     beat?.cancel();
+    hideTimer?.cancel();
+    bubbleTimer?.cancel();
     video?.dispose();
     sender?.close();
     receiver?.close();
@@ -930,6 +973,9 @@ class _WatchPageState extends State<WatchPage> {
           setState(() => status = 'عم نتصل بموبايل صاحب الفيلم... لازم يكون فاتح الصفحة');
           final r = FilmReceiver(d['size'] as int);
           receiver = r;
+          r.onPreroll = (p) {
+            if (mounted) setState(() => status = 'عم يخزّن مؤقتاً... ${(p * 100).round()}%');
+          };
           final sdp = await r.offer();
           conn = nowMs();
           await room.update({'offer': sdp, 'conn': conn, 'answer': null});
@@ -1137,22 +1183,50 @@ class _WatchPageState extends State<WatchPage> {
 
   Future<void> linkFilm() async {
     var typed = '';
-    final link = await showDialog<String>(
+    final link = await showModalBottomSheet<String>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('رابط الفيلم'),
-        content: TextField(
-          keyboardType: TextInputType.url,
-          textDirection: TextDirection.ltr,
-          onChanged: (value) => typed = value,
-          decoration: const InputDecoration(
-              hintText: 'https://', helperText: 'MP4, HLS, Dropbox, Drive, YouTube'),
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: card,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.only(
+            left: 20, right: 20, bottom: MediaQuery.of(sheet).viewInsets.bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              IconButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  icon: const Icon(Icons.arrow_back)),
+              const Expanded(
+                child: Text('مشاهدة عبر رابط',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(width: 48),
+            ]),
+            const SizedBox(height: 8),
+            const Text('حط رابط فيديو من موقع، Drive، أو يوتيوب. بتزامن المشاهدة لكل الغرفة.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: linkSourceCard(Icons.smart_display_outlined, 'YouTube')),
+              const SizedBox(width: 10),
+              Expanded(child: linkSourceCard(Icons.folder_outlined, 'Drive')),
+              const SizedBox(width: 10),
+              Expanded(child: linkSourceCard(Icons.link, 'مباشر')),
+            ]),
+            const SizedBox(height: 16),
+            TextField(
+              keyboardType: TextInputType.url,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              onChanged: (value) => typed = value,
+              decoration: const InputDecoration(hintText: 'https://'),
+            ),
+            const SizedBox(height: 16),
+            mainButton('تشغيل', () => Navigator.pop(sheet, typed.trim())),
+          ]),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
-          TextButton(
-              onPressed: () => Navigator.pop(dialog, typed.trim()), child: const Text('تشغيل')),
-        ],
       ),
     );
     if (link == null || !mounted) return;
@@ -1177,25 +1251,40 @@ class _WatchPageState extends State<WatchPage> {
     }
   }
 
+  Widget linkSourceCard(IconData icon, String title) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(color: night, borderRadius: BorderRadius.circular(16)),
+        child: Column(children: [
+          Icon(icon, color: moon),
+          const SizedBox(height: 6),
+          Text(title, style: const TextStyle(fontSize: 12)),
+        ]),
+      );
+
   Future<void> chooseSource() async {
     const sources = [
-      ('stream', '📱', 'بث من موبايلي'),
-      ('upload', '☁️', 'رفع فيلم'),
-      ('link', '🔗', 'مشاهدة عبر رابط'),
-      ('local', '🗂️', 'ملف عند الكل'),
+      (Icons.phone_iphone, '📱', 'بث من موبايلي', 'عرض مباشر لحظي لصديقك'),
+      (Icons.cloud_upload_outlined, '☁️', 'رفع فيلم', 'بترفعه مرة وبتحضروه سوا'),
+      (Icons.link, '🔗', 'مشاهدة عبر رابط', 'MP4، HLS، Drive، YouTube'),
+      (Icons.folder_shared_outlined, '🗂️', 'ملف عند الكل', 'كل واحد عنده نفس الفيلم'),
     ];
+    final values = ['stream', 'upload', 'link', 'local'];
     final source = await showModalBottomSheet<String>(
       context: context,
+      showDragHandle: true,
       isScrollControlled: true,
+      backgroundColor: card,
       builder: (sheet) => SafeArea(
         child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(children: [
-            for (final s in sources)
-              ListTile(
-                leading: Text(s.$2, style: const TextStyle(fontSize: 24)),
-                title: Text(s.$3),
-                onTap: () => Navigator.pop(sheet, s.$1),
-              ),
+            const Icon(Icons.movie_creation_outlined, color: moon, size: 42),
+            const Text('اختار من وين تشاهدوا',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 14),
+            for (var i = 0; i < sources.length; i++)
+              optionCard(sources[i].$1, sources[i].$3, sources[i].$4,
+                  () => Navigator.pop(sheet, values[i])),
           ]),
         ),
       ),
@@ -1272,38 +1361,103 @@ class _WatchPageState extends State<WatchPage> {
     return s >= 3600 ? '${s ~/ 3600}:$rest' : rest;
   }
 
+  void revealControls() {
+    hideTimer?.cancel();
+    setState(() => showControls = true);
+    hideTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => showControls = false);
+    });
+  }
+
+  void toggleControls() {
+    if (showControls) {
+      hideTimer?.cancel();
+      setState(() => showControls = false);
+    } else {
+      revealControls();
+    }
+  }
+
+  void nudge(bool forward) {
+    if (!isHost) return;
+    final v = video!;
+    seek(v.position + Duration(seconds: forward ? 3 : -3));
+  }
+
   Widget player() {
     final v = video!;
     final position = v.position;
     final length = v.duration;
-    final screen = Stack(alignment: Alignment.center, children: [
-      Center(child: AspectRatio(aspectRatio: v.aspect, child: v.view())),
-      if (v.isBuffering) const CircularProgressIndicator(),
-    ]);
-    final controls = Directionality(
-      textDirection: TextDirection.ltr,
-      child: Row(children: [
-        IconButton(
-            icon: const Icon(Icons.replay_10),
-            onPressed: () => seek(position - const Duration(seconds: 10))),
-        IconButton(
-            icon: Icon(v.isPlaying ? Icons.pause : Icons.play_arrow), onPressed: toggle),
-        IconButton(
-            icon: const Icon(Icons.forward_10),
-            onPressed: () => seek(position + const Duration(seconds: 10))),
-        Expanded(
-          child: Slider(
-            value: min(position.inMilliseconds, length.inMilliseconds).toDouble(),
-            max: max(1, length.inMilliseconds).toDouble(),
-            onChanged: (x) => v.seekTo(Duration(milliseconds: x.round())),
-            onChangeEnd: (x) => seek(Duration(milliseconds: x.round())),
+    final screen = GestureDetector(
+      onTap: toggleControls,
+      child: Stack(alignment: Alignment.center, children: [
+        Container(color: Colors.black),
+        Center(child: AspectRatio(aspectRatio: v.aspect, child: v.view())),
+        if (v.isBuffering) const CircularProgressIndicator(),
+        // Left half: seek back. Right half: seek forward. Host only.
+        Row(children: [
+          Expanded(
+            child: GestureDetector(
+                onDoubleTap: () => nudge(false), behavior: HitTestBehavior.translucent),
           ),
-        ),
-        Text(clock(position), style: const TextStyle(fontSize: 12)),
-        IconButton(
-            icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
-            onPressed: () => fullScreen(!full)),
+          Expanded(
+            child: GestureDetector(
+                onDoubleTap: () => nudge(true), behavior: HitTestBehavior.translucent),
+          ),
+        ]),
+        if (bubbleText != null)
+          Positioned(
+            top: 14,
+            right: 14,
+            child: AnimatedOpacity(
+              opacity: bubbleText == null ? 0 : 1,
+              duration: const Duration(milliseconds: 250),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                      color: Colors.black.withAlpha(128), borderRadius: BorderRadius.circular(14)),
+                  child: Text(bubbleText!,
+                      maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13)),
+                ),
+              ),
+            ),
+          ),
       ]),
+    );
+    final controls = AnimatedOpacity(
+      opacity: showControls ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      child: IgnorePointer(
+        ignoring: !showControls,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Row(children: [
+            IconButton(
+                icon: const Icon(Icons.replay_10),
+                onPressed: () => seek(position - const Duration(seconds: 10))),
+            IconButton(
+                icon: Icon(v.isPlaying ? Icons.pause : Icons.play_arrow), onPressed: toggle),
+            IconButton(
+                icon: const Icon(Icons.forward_10),
+                onPressed: () => seek(position + const Duration(seconds: 10))),
+            Expanded(
+              child: Slider(
+                value: min(position.inMilliseconds, length.inMilliseconds).toDouble(),
+                max: max(1, length.inMilliseconds).toDouble(),
+                onChanged: (x) => v.seekTo(Duration(milliseconds: x.round())),
+                onChangeEnd: (x) => seek(Duration(milliseconds: x.round())),
+              ),
+            ),
+            Text(clock(position), style: const TextStyle(fontSize: 12)),
+            IconButton(
+                icon: Icon(full ? Icons.fullscreen_exit : Icons.fullscreen),
+                onPressed: () => fullScreen(!full)),
+          ]),
+        ),
+      ),
     );
     if (full) {
       return Column(children: [Expanded(child: screen), controls]);
@@ -1382,12 +1536,63 @@ class _WatchPageState extends State<WatchPage> {
         ),
       ]);
 
+  Future<void> confirmLeave() async {
+    if (data?['mode'] == null) {
+      Navigator.pop(context);
+      return;
+    }
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: card,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 48),
+            const SizedBox(height: 10),
+            Text(isHost ? 'إنهاء السهرة؟' : 'مغادرة السهرة؟',
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(
+                isHost
+                    ? 'إذا أنهيتها، البث بيوقف وتنحذف الغرفة لكل المشاهدين.'
+                    : 'السهرة بتضل شغالة للباقين. رجعتك بترجعك على نفس اللحظة.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white60)),
+            const SizedBox(height: 18),
+            if (isHost)
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.redAccent, minimumSize: const Size.fromHeight(52)),
+                onPressed: () => Navigator.pop(sheet, 'end'),
+                child: const Text('إنهاء السهرة'),
+              ),
+            const SizedBox(height: 8),
+            TextButton(
+                onPressed: () => Navigator.pop(sheet, 'leave'),
+                child: Text(isHost ? 'خروج مؤقت بس' : 'مغادرة')),
+          ]),
+        ),
+      ),
+    );
+    if (choice == 'end') {
+      await end();
+    }
+    if (choice != null && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !full && progress == null,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped && full) fullScreen(false);
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped) return;
+        if (full) {
+          fullScreen(false);
+          return;
+        }
+        await confirmLeave();
       },
       child: Scaffold(
         appBar: full
