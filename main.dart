@@ -129,8 +129,8 @@ class _AccountState extends State<Account> {
       builder: (context, doc) {
         if (doc.hasError) {
           return Screen(children: [
-            const Text('تعذر تحميل الحساب، تأكد من الإنترنت', textAlign: TextAlign.center),
-            TextButton(onPressed: () => auth.signOut(), child: const Text('خروج')),
+            const Text(t('تعذر تحميل الحساب، تأكد من الإنترنت', 'Could not load the account, check your internet'), textAlign: TextAlign.center),
+            TextButton(onPressed: () => auth.signOut(), child: const Text(t('خروج', 'Sign out'))),
           ]);
         }
         if (!doc.hasData) return const Loading();
@@ -204,19 +204,19 @@ String authMessage(Object e) {
   if (e is FirebaseAuthException) {
     switch (e.code) {
       case 'email-already-in-use':
-        return 'هالإيميل مسجل من قبل';
+        return t('هالإيميل مسجل من قبل', 'That email is already registered');
       case 'invalid-email':
-        return 'الإيميل مكتوب غلط';
+        return t('الإيميل مكتوب غلط', 'That email is written wrong');
       case 'weak-password':
-        return 'كلمة السر ضعيفة';
+        return t('كلمة السر ضعيفة', 'The password is weak');
       case 'too-many-requests':
-        return 'محاولات كتيرة، استنى شوي';
+        return t('محاولات كتيرة، استنى شوي', 'Too many attempts, wait a bit');
       case 'network-request-failed':
-        return 'ما في اتصال بالإنترنت';
+        return t('ما في اتصال بالإنترنت', 'No internet connection');
       case 'invalid-credential':
       case 'user-not-found':
       case 'wrong-password':
-        return 'الإيميل أو كلمة المرور غير صحيحة';
+        return t('الإيميل أو كلمة المرور غير صحيحة', 'The email or password is incorrect');
     }
   }
   return 'صار خطأ: $e';
@@ -236,8 +236,8 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> login() async {
     setState(() {
-      emailError = email.text.trim().isEmpty ? 'يرجى إدخال الإيميل' : null;
-      passError = pass.text.isEmpty ? 'يرجى إدخال كلمة السر' : null;
+      emailError = email.text.trim().isEmpty ? t('يرجى إدخال الإيميل', 'Please enter the email') : null;
+      passError = pass.text.isEmpty ? t('يرجى إدخال كلمة السر', 'Please enter the password') : null;
       error = null;
     });
     if (emailError != null || passError != null) return;
@@ -256,13 +256,13 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) => Screen(children: [
         const Logo(),
-        field(email, 'الإيميل', error: emailError, type: TextInputType.emailAddress),
-        field(pass, 'كلمة السر', error: passError, secret: true),
+        field(email, t('الإيميل', 'Email'), error: emailError, type: TextInputType.emailAddress),
+        field(pass, t('كلمة السر', 'Password'), error: passError, secret: true),
         if (error != null)
           Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
-        mainButton('تسجيل الدخول', busy ? null : login),
-        OutlinedButton(onPressed: () => open(const RegisterPage()), child: const Text('إنشاء حساب')),
-        TextButton(onPressed: () => open(const ResetPage()), child: const Text('نسيت كلمة السر')),
+        mainButton(t('تسجيل الدخول', 'Log in'), busy ? null : login),
+        OutlinedButton(onPressed: () => open(const RegisterPage()), child: const Text(t('إنشاء حساب', 'Create account'))),
+        TextButton(onPressed: () => open(const ResetPage()), child: const Text(t('نسيت كلمة السر', 'Forgot password'))),
       ]);
 }
 
@@ -310,13 +310,13 @@ class _RegisterPageState extends State<RegisterPage> {
     final user = username.text.trim().toLowerCase();
     String? problem;
     if ([name, username, email, pass, again].any((c) => c.text.trim().isEmpty)) {
-      problem = 'يرجى تعبئة كل الخانات';
+      problem = t('يرجى تعبئة كل الخانات', 'Please fill in all the fields');
     } else if (!usernameRule.hasMatch(user)) {
-      problem = 'اسم المستخدم: 3 أحرف على الأقل، إنكليزي وأرقام و _';
+      problem = t('اسم المستخدم: 3 أحرف على الأقل، إنكليزي وأرقام و _', 'Username: at least 3 characters, English letters, numbers and _');
     } else if (pass.text.length < 6) {
-      problem = 'كلمة السر لازم 6 أحرف على الأقل';
+      problem = t('كلمة السر لازم 6 أحرف على الأقل', 'The password must be at least 6 characters');
     } else if (pass.text != again.text) {
-      problem = 'كلمتا السر غير متطابقتين';
+      problem = t('كلمتا السر غير متطابقتين', "The passwords don't match");
     }
     setState(() => error = problem);
     if (problem != null) return;
@@ -326,7 +326,7 @@ class _RegisterPageState extends State<RegisterPage> {
           email: email.text.trim(), password: pass.text);
       if ((await db.doc('usernames/$user').get()).exists) {
         await result.user!.delete();
-        problem = 'اسم المستخدم محجوز، اختار غيره';
+        problem = t('اسم المستخدم محجوز، اختار غيره', 'That username is taken, pick another');
       } else {
         pendingProfile = {'name': name.text.trim(), 'username': user, 'photo': photo};
         await result.user!.sendEmailVerification();
@@ -346,7 +346,7 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Screen(title: 'حساب جديد', children: [
+  Widget build(BuildContext context) => Screen(title: t('حساب جديد', 'New account'), children: [
         Center(child: avatar(photo, 48)),
         TextButton.icon(
           onPressed: () async {
@@ -354,15 +354,15 @@ class _RegisterPageState extends State<RegisterPage> {
             if (picked != null && mounted) setState(() => photo = picked);
           },
           icon: const Icon(Icons.photo_camera_outlined),
-          label: const Text('اختار صورة (اختياري)'),
+          label: const Text(t('اختار صورة (اختياري)', 'Choose a photo (optional)')),
         ),
-        field(name, 'الاسم الأول'),
-        field(username, 'اسم المستخدم (username)'),
-        field(email, 'الإيميل', type: TextInputType.emailAddress),
-        field(pass, 'كلمة السر', secret: true),
-        field(again, 'تأكيد كلمة السر', secret: true),
+        field(name, t('الاسم الأول', 'First name')),
+        field(username, t('اسم المستخدم (username)', 'Username')),
+        field(email, t('الإيميل', 'Email'), type: TextInputType.emailAddress),
+        field(pass, t('كلمة السر', 'Password'), secret: true),
+        field(again, t('تأكيد كلمة السر', 'Confirm password'), secret: true),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
-        mainButton('إنشاء الحساب', busy ? null : register),
+        mainButton(t('إنشاء الحساب', 'Create account'), busy ? null : register),
       ]);
 }
 
@@ -378,10 +378,10 @@ class _ResetPageState extends State<ResetPage> {
 
   Future<void> send() async {
     if (email.text.trim().isEmpty) {
-      setState(() => message = 'يرجى إدخال الإيميل');
+      setState(() => message = t('يرجى إدخال الإيميل', 'Please enter the email'));
       return;
     }
-    String result = 'إذا الإيميل مسجل، بيوصلك رابط. شوف مجلد Spam كمان.';
+    String result = t('إذا الإيميل مسجل، بيوصلك رابط. شوف مجلد Spam كمان.', 'If the email is registered, a link will arrive. Check Spam too.');
     try {
       await auth.sendPasswordResetEmail(email: email.text.trim());
     } catch (e) {
@@ -391,10 +391,10 @@ class _ResetPageState extends State<ResetPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Screen(title: 'نسيت كلمة السر', children: [
-        field(email, 'الإيميل', type: TextInputType.emailAddress),
+  Widget build(BuildContext context) => Screen(title: t('نسيت كلمة السر', 'Forgot password'), children: [
+        field(email, t('الإيميل', 'Email'), type: TextInputType.emailAddress),
         if (message != null) Text(message!),
-        mainButton('ابعت الرابط', send),
+        mainButton(t('ابعت الرابط', 'Send the link'), send),
       ]);
 }
 
@@ -415,14 +415,14 @@ class _VerifyPageState extends State<VerifyPage> {
         await auth.currentUser!.reload();
         return;
       }
-      if (mounted) setState(() => message = 'لسا ما تأكد الإيميل');
+      if (mounted) setState(() => message = t('لسا ما تأكد الإيميل', 'The email is not verified yet'));
     } catch (e) {
       if (mounted) setState(() => message = authMessage(e));
     }
   }
 
   Future<void> resend() async {
-    String result = 'انبعت الرابط';
+    String result = t('انبعت الرابط', 'The link was sent');
     try {
       await auth.currentUser!.sendEmailVerification();
     } catch (e) {
@@ -437,9 +437,9 @@ class _VerifyPageState extends State<VerifyPage> {
         const Text('بعتنالك رابط تأكيد على إيميلك.\nإذا ما لقيته شوف مجلد البريد المزعج (Spam).',
             textAlign: TextAlign.center),
         if (message != null) Text(message!, textAlign: TextAlign.center),
-        mainButton('أكدت، تابع', check),
-        OutlinedButton(onPressed: resend, child: const Text('ابعت الرابط مرة تانية')),
-        TextButton(onPressed: () => auth.signOut(), child: const Text('خروج')),
+        mainButton(t('أكدت، تابع', 'Confirmed, continue'), check),
+        OutlinedButton(onPressed: resend, child: const Text(t('ابعت الرابط مرة تانية', 'Send the link again'))),
+        TextButton(onPressed: () => auth.signOut(), child: const Text(t('خروج', 'Sign out'))),
       ]);
 }
 
@@ -465,13 +465,13 @@ class _ProfilePageState extends State<ProfilePage> {
     final uid = auth.currentUser!.uid;
     final user = username.text.trim().toLowerCase();
     if (name.text.trim().isEmpty || !usernameRule.hasMatch(user)) {
-      setState(() => error = 'اكتب اسمك، واسم مستخدم من 3 أحرف على الأقل');
+      setState(() => error = t('اكتب اسمك، واسم مستخدم من 3 أحرف على الأقل', 'Enter your name and a username of at least 3 characters'));
       return;
     }
     try {
       final taken = await db.doc('usernames/$user').get();
       if (taken.exists && taken.data()!['uid'] != uid) {
-        if (mounted) setState(() => error = 'اسم المستخدم محجوز');
+        if (mounted) setState(() => error = t('اسم المستخدم محجوز', 'That username is taken'));
         return;
       }
       final batch = db.batch();
@@ -488,11 +488,11 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) => Screen(children: [
         Center(child: avatar(photo, 48)),
-        field(name, 'اسمك'),
+        field(name, t('اسمك', 'Your name')),
         field(username, 'username'),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
-        mainButton('حفظ', save),
-        TextButton(onPressed: () => auth.signOut(), child: const Text('خروج')),
+        mainButton(t('حفظ', 'Save'), save),
+        TextButton(onPressed: () => auth.signOut(), child: const Text(t('خروج', 'Sign out'))),
       ]);
 }
 
@@ -565,13 +565,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (c.type == DocumentChangeType.added &&
               d['status'] == 'pending' &&
               d['from'] != widget.uid) {
-            say(context, 'وصلك طلب صداقة');
+            say(context, t('وصلك طلب صداقة', 'You got a friend request'));
           }
           if (c.type == DocumentChangeType.modified &&
               d['lastBy'] != null &&
               d['lastBy'] != widget.uid &&
               c.doc.id != openChat) {
-            say(context, 'وصلتك رسالة جديدة');
+            say(context, t('وصلتك رسالة جديدة', 'You have a new message'));
           }
         }
       }
@@ -726,13 +726,13 @@ Future<void> purgeOld(String pair) async {
 Future<void> deleteConversation(BuildContext context, String pair, String me) async {
   final choice = await showDialog<String>(
     context: context,
-    builder: (dialog) => SimpleDialog(title: const Text('حذف المحادثة'), children: [
+    builder: (dialog) => SimpleDialog(title: const Text(t('حذف المحادثة', 'Delete the conversation')), children: [
       SimpleDialogOption(
-          onPressed: () => Navigator.pop(dialog, 'mine'), child: const Text('حذف لدي')),
+          onPressed: () => Navigator.pop(dialog, 'mine'), child: const Text(t('حذف لدي', 'Delete for me'))),
       SimpleDialogOption(
           onPressed: () => Navigator.pop(dialog, 'both'),
-          child: const Text('حذف لدى الطرفين (رسائلي ورسائله)')),
-      SimpleDialogOption(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          child: const Text(t('حذف لدى الطرفين (رسائلي ورسائله)', 'Delete for both (my messages and theirs)'))),
+      SimpleDialogOption(onPressed: () => Navigator.pop(dialog), child: const Text(t('إلغاء', 'Cancel'))),
     ]),
   );
   if (choice == null) return;
@@ -751,10 +751,10 @@ Future<void> deleteConversation(BuildContext context, String pair, String me) as
     }
     await batch.commit();
     if (context.mounted && choice == 'both') {
-      say(context, 'انحذفت رسائلك عند الطرفين، ورسائله انحذفت عندك');
+      say(context, t('انحذفت رسائلك عند الطرفين، ورسائله انحذفت عندك', 'Your messages were deleted for both of you'));
     }
   } catch (_) {
-    if (context.mounted) say(context, 'ما انحذفت. تأكد من نشر القواعد الجديدة');
+    if (context.mounted) say(context, t('ما انحذفت. تأكد من نشر القواعد الجديدة', 'Could not delete. Make sure the new rules are published'));
   }
 }
 
@@ -782,7 +782,7 @@ class ChatsTab extends StatelessWidget {
           onPressed: openFriends,
           child: const Icon(Icons.add)),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: [
-        const Text('المحادثات', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+        const Text(t('المحادثات', 'Chats'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         if (requests > 0)
           Card(
@@ -796,7 +796,7 @@ class ChatsTab extends StatelessWidget {
         for (final l in friends)
           ConversationTile(key: ValueKey(l.id), pair: l.id, me: uid, other: l.other(uid)),
         const SizedBox(height: 16),
-        const Text('اضغط + لتبدأ محادثة. الرسائل بتنحذف بعد 24 ساعة.',
+        const Text(t('اضغط + لتبدأ محادثة. الرسائل بتنحذف بعد 24 ساعة.', 'Tap + to start a conversation. Messages are deleted after 24 hours.'),
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
       ]),
     );
@@ -886,7 +886,7 @@ class _FriendsPageState extends State<FriendsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(backgroundColor: night, title: const Text('أصدقائي')),
+        appBar: AppBar(backgroundColor: night, title: const Text(t('أصدقائي', 'My friends'))),
         body: SafeArea(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: friends,
@@ -918,7 +918,7 @@ class _FriendsTabState extends State<FriendsTab> {
     try {
       await action();
     } catch (e) {
-      if (mounted) say(context, 'ما زبطت العملية، تأكد من الإنترنت');
+      if (mounted) say(context, t('ما زبطت العملية، تأكد من الإنترنت', 'That did not work, check your internet'));
     }
   }
 
@@ -930,9 +930,9 @@ class _FriendsTabState extends State<FriendsTab> {
       final hit = await db.doc('${q.contains('@') ? 'emails' : 'usernames'}/$q').get();
       if (!mounted) return;
       if (!hit.exists) {
-        say(context, 'ما لقينا حدا');
+        say(context, t('ما لقينا حدا', "Couldn't find anyone"));
       } else if (hit.data()!['uid'] == widget.uid) {
-        say(context, 'هاد إنت 🙂');
+        say(context, t('هاد إنت 🙂', "That's you 🙂"));
       } else {
         setState(() => found = hit.data()!['uid'] as String);
       }
@@ -942,7 +942,7 @@ class _FriendsTabState extends State<FriendsTab> {
   Future<void> add(String other) async {
     final id = pairWith(other);
     if (widget.links.any((l) => l.id == id)) {
-      say(context, 'في طلب أو صداقة من قبل');
+      say(context, t('في طلب أو صداقة من قبل', 'A request or friendship already exists'));
       return;
     }
     await run(() async {
@@ -952,7 +952,7 @@ class _FriendsTabState extends State<FriendsTab> {
         'status': 'pending',
       });
       if (!mounted) return;
-      say(context, 'انبعت الطلب');
+      say(context, t('انبعت الطلب', 'Request sent'));
       setState(() => found = null);
     });
   }
@@ -984,7 +984,7 @@ class _FriendsTabState extends State<FriendsTab> {
         controller: query,
         onSubmitted: (_) => search(),
         decoration: InputDecoration(
-          labelText: 'ابحث: username أو email',
+          labelText: t('ابحث: username أو email', 'Search: username or email'),
           suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: search),
         ),
       ),
@@ -992,10 +992,10 @@ class _FriendsTabState extends State<FriendsTab> {
         UserTile(key: ValueKey(found), uid: found!, actions: [
           IconButton(icon: const Icon(Icons.person_add, color: moon), onPressed: () => add(found!)),
         ]),
-      if (pending.isNotEmpty) head('طلبات الصداقة'),
+      if (pending.isNotEmpty) head(t('طلبات الصداقة', 'Friend requests')),
       for (final l in pending) request(l),
-      head('أصدقائي'),
-      if (friends.isEmpty) const Text('ما عندك أصدقاء لسا'),
+      head(t('أصدقائي', 'My friends')),
+      if (friends.isEmpty) const Text(t('ما عندك أصدقاء لسا', 'No friends yet')),
       for (final l in friends)
         UserTile(
           key: ValueKey(l.id),
@@ -1013,12 +1013,12 @@ class _FriendsTabState extends State<FriendsTab> {
           final docs = snap.data?.docs ?? [];
           if (docs.isEmpty) return const SizedBox.shrink();
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            head('المحظورين'),
+            head(t('المحظورين', 'Blocked')),
             for (final d in docs)
               UserTile(key: ValueKey(d.id), uid: d.data()['user'] as String, actions: [
                 TextButton(
                     onPressed: () => run(() => d.reference.delete()),
-                    child: const Text('فك الحظر')),
+                    child: const Text(t('فك الحظر', 'Unblock'))),
               ]),
           ]);
         },
@@ -1055,16 +1055,16 @@ class _ChatPageState extends State<ChatPage> {
     final value = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('تعديل الرسالة'),
+        title: const Text(t('تعديل الرسالة', 'Edit message')),
         content: TextFormField(
             initialValue: typed,
             autofocus: true,
             maxLength: 1000,
             onChanged: (v) => typed = v),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text(t('إلغاء', 'Cancel'))),
           TextButton(
-              onPressed: () => Navigator.pop(dialog, typed.trim()), child: const Text('حفظ')),
+              onPressed: () => Navigator.pop(dialog, typed.trim()), child: const Text(t('حفظ', 'Save'))),
         ],
       ),
     );
@@ -1072,7 +1072,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       await doc.reference.update({'text': value, 'edited': true});
     } catch (_) {
-      if (mounted) say(context, 'ما زبط التعديل');
+      if (mounted) say(context, t('ما زبط التعديل', 'The edit failed'));
     }
   }
 
@@ -1088,16 +1088,16 @@ class _ChatPageState extends State<ChatPage> {
           if (mine && plain)
             ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: const Text('تعديل'),
+                title: const Text(t('تعديل', 'Edit')),
                 onTap: () => Navigator.pop(sheet, 'edit')),
           ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text('حذف لدي'),
+              title: const Text(t('حذف لدي', 'Delete for me')),
               onTap: () => Navigator.pop(sheet, 'mine')),
           if (mine)
             ListTile(
                 leading: const Icon(Icons.delete_forever, color: Colors.redAccent),
-                title: const Text('حذف لدى الطرفين'),
+                title: const Text(t('حذف لدى الطرفين', 'Delete for both')),
                 onTap: () => Navigator.pop(sheet, 'both')),
         ]),
       ),
@@ -1116,7 +1116,7 @@ class _ChatPageState extends State<ChatPage> {
         });
       }
     } catch (_) {
-      if (mounted) say(context, 'ما انحذفت. تأكد من نشر القواعد الجديدة');
+      if (mounted) say(context, t('ما انحذفت. تأكد من نشر القواعد الجديدة', 'Could not delete. Make sure the new rules are published'));
     }
   }
 
@@ -1135,7 +1135,7 @@ class _ChatPageState extends State<ChatPage> {
           .add({'from': widget.me, 'text': '', 'at': now, ...content});
       await db.doc('friends/${widget.pair}').update({'lastBy': widget.me, 'lastAt': now});
     } catch (e) {
-      if (mounted) say(context, 'ما انبعتت الرسالة');
+      if (mounted) say(context, t('ما انبعتت الرسالة', 'The message was not sent'));
     }
   }
 
@@ -1152,7 +1152,7 @@ class _ChatPageState extends State<ChatPage> {
     if (file == null) return;
     final data = 'data:image/jpeg;base64,${base64Encode(await file.readAsBytes())}';
     if (data.length > 700000) {
-      if (mounted) say(context, 'الصورة كبيرة كتير');
+      if (mounted) say(context, t('الصورة كبيرة كتير', 'The photo is too big'));
       return;
     }
     await send({'image': data});
@@ -1164,8 +1164,8 @@ class _ChatPageState extends State<ChatPage> {
       builder: (dialog) => AlertDialog(
         title: Text(block ? 'حظر ${widget.name}؟' : 'حذف ${widget.name}؟'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('لا')),
-          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('نعم')),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text(t('لا', 'No'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text(t('نعم', 'Yes'))),
         ],
       ),
     );
@@ -1179,7 +1179,7 @@ class _ChatPageState extends State<ChatPage> {
       await db.doc('friends/${widget.pair}').delete();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) say(context, 'ما زبطت العملية');
+      if (mounted) say(context, t('ما زبطت العملية', 'That did not work'));
     }
   }
 
@@ -1249,7 +1249,7 @@ class _ChatPageState extends State<ChatPage> {
                   controller: text,
                   maxLength: 1000,
                   onSubmitted: (_) => sendText(),
-                  decoration: const InputDecoration(hintText: 'اكتب رسالة', counterText: ''),
+                  decoration: const InputDecoration(hintText: t('اكتب رسالة', 'Type a message'), counterText: ''),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1309,11 +1309,11 @@ class _SettingsTabState extends State<SettingsTab> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('حذف الكاش؟'),
-        content: const Text('بتنمسح النسخ المؤقتة والأفلام يلي نزّلها التطبيق. فيديوهاتك ما بتنمسح.'),
+        title: const Text(t('حذف الكاش؟', 'Clear the cache?')),
+        content: const Text(t('بتنمسح النسخ المؤقتة والأفلام يلي نزّلها التطبيق. فيديوهاتك ما بتنمسح.', 'The temporary copies and films downloaded by the app will be cleared. Your own videos are not touched.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('لا')),
-          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('احذف')),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text(t('لا', 'No'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text(t('احذف', 'Delete'))),
         ],
       ),
     );
@@ -1324,7 +1324,7 @@ class _SettingsTabState extends State<SettingsTab> {
       } catch (_) {}
     }
     measure();
-    say(context, 'انمسح الكاش');
+    say(context, t('انمسح الكاش', 'Cache cleared'));
   }
 
   void open(Widget page) =>
@@ -1400,7 +1400,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Future<void> save() async {
     final user = username.text.trim().toLowerCase();
     if (name.text.trim().isEmpty || !usernameRule.hasMatch(user)) {
-      setState(() => error = 'اكتب اسمك، واسم مستخدم 3 أحرف على الأقل (إنكليزي وأرقام و _)');
+      setState(() => error = t('اكتب اسمك، واسم مستخدم 3 أحرف على الأقل (إنكليزي وأرقام و _)', 'Enter your name and a username of at least 3 characters (English letters, numbers, _)'));
       return;
     }
     setState(() {
@@ -1414,7 +1414,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         if (taken.exists && taken.data()!['uid'] != widget.uid) {
           if (mounted) {
             setState(() {
-              error = 'اسم المستخدم محجوز';
+              error = t('اسم المستخدم محجوز', 'That username is taken');
               busy = false;
             });
           }
@@ -1428,12 +1428,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
       await batch.commit();
       current = user;
       if (!mounted) return;
-      say(context, 'انحفظت التغييرات');
+      say(context, t('انحفظت التغييرات', 'Changes saved'));
       Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         setState(() {
-          error = 'ما انحفظ، تأكد من الإنترنت';
+          error = t('ما انحفظ، تأكد من الإنترنت', 'Not saved, check your internet');
           busy = false;
         });
       }
@@ -1441,7 +1441,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Screen(title: 'الملف الشخصي', children: [
+  Widget build(BuildContext context) => Screen(title: t('الملف الشخصي', 'Profile'), children: [
         Center(child: avatar(photo, 56)),
         TextButton.icon(
           onPressed: () async {
@@ -1449,10 +1449,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
             if (picked != null && mounted) setState(() => photo = picked);
           },
           icon: const Icon(Icons.photo_camera_outlined),
-          label: const Text('تغيير الصورة'),
+          label: const Text(t('تغيير الصورة', 'Change photo')),
         ),
-        field(name, 'الاسم الشخصي'),
-        field(username, 'اسم المستخدم'),
+        field(name, t('الاسم الشخصي', 'Full name')),
+        field(username, t('اسم المستخدم', 'Username')),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(children: [
@@ -1463,7 +1463,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ]),
         ),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
-        mainButton('حفظ', busy ? null : save),
+        mainButton(t('حفظ', 'Save'), busy ? null : save),
       ]);
 }
 
@@ -1482,9 +1482,9 @@ class _PasswordPageState extends State<PasswordPage> {
 
   Future<void> change() async {
     setState(() {
-      oldError = old.text.isEmpty ? 'يرجى إدخال كلمة المرور القديمة' : null;
-      nextError = next.text.length < 6 ? 'كلمة المرور لازم 6 أحرف على الأقل' : null;
-      againError = next.text != again.text ? 'كلمتا المرور غير متطابقتين' : null;
+      oldError = old.text.isEmpty ? t('يرجى إدخال كلمة المرور القديمة', 'Please enter the old password') : null;
+      nextError = next.text.length < 6 ? t('كلمة المرور لازم 6 أحرف على الأقل', 'The password must be at least 6 characters') : null;
+      againError = next.text != again.text ? t('كلمتا المرور غير متطابقتين', "The passwords don't match") : null;
       message = null;
     });
     if (oldError != null || nextError != null || againError != null) return;
@@ -1495,13 +1495,13 @@ class _PasswordPageState extends State<PasswordPage> {
           EmailAuthProvider.credential(email: user.email!, password: old.text));
       await user.updatePassword(next.text);
       if (!mounted) return;
-      say(context, 'تغيرت كلمة المرور');
+      say(context, t('تغيرت كلمة المرور', 'Password changed'));
       Navigator.pop(context);
       return;
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        setState(() => oldError = 'كلمة المرور القديمة غلط');
+        setState(() => oldError = t('كلمة المرور القديمة غلط', 'The old password is wrong'));
       } else {
         setState(() => message = authMessage(e));
       }
@@ -1512,7 +1512,7 @@ class _PasswordPageState extends State<PasswordPage> {
   }
 
   Future<void> forgot() async {
-    var result = 'بعتنالك رابط على إيميلك. شوف مجلد Spam كمان.';
+    var result = t('بعتنالك رابط على إيميلك. شوف مجلد Spam كمان.', 'We sent a link to your email. Check Spam too.');
     try {
       await auth.sendPasswordResetEmail(email: auth.currentUser!.email!);
     } catch (e) {
@@ -1522,12 +1522,12 @@ class _PasswordPageState extends State<PasswordPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Screen(title: 'تغيير كلمة المرور', children: [
-        field(old, 'كلمة المرور القديمة', error: oldError, secret: true),
-        field(next, 'كلمة المرور الجديدة', error: nextError, secret: true),
-        field(again, 'تأكيد كلمة المرور الجديدة', error: againError, secret: true),
+  Widget build(BuildContext context) => Screen(title: t('تغيير كلمة المرور', 'Change password'), children: [
+        field(old, t('كلمة المرور القديمة', 'Old password'), error: oldError, secret: true),
+        field(next, t('كلمة المرور الجديدة', 'New password'), error: nextError, secret: true),
+        field(again, t('تأكيد كلمة المرور الجديدة', 'Confirm new password'), error: againError, secret: true),
         if (message != null) Text(message!, textAlign: TextAlign.center),
-        mainButton('تغيير', busy ? null : change),
-        TextButton(onPressed: forgot, child: const Text('نسيت كلمة المرور؟ ابعتلي رابط')),
+        mainButton(t('تغيير', 'Change'), busy ? null : change),
+        TextButton(onPressed: forgot, child: const Text(t('نسيت كلمة المرور؟ ابعتلي رابط', 'Forgot the password? Send me a link'))),
       ]);
 }
