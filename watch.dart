@@ -396,7 +396,7 @@ class Stars extends StatefulWidget {
 
 class _StarsState extends State<Stars> with SingleTickerProviderStateMixin {
   late final AnimationController clock =
-      AnimationController(vsync: this, duration: const Duration(seconds: 12))..repeat();
+      AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
 
   @override
   void dispose() {
@@ -415,24 +415,30 @@ class StarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final random = Random(7);
-    for (var i = 0; i < 70; i++) {
+    for (var i = 0; i < 90; i++) {
       final at = Offset(random.nextDouble() * size.width, random.nextDouble() * size.height);
-      // Each star drifts to its own slow rhythm so the field never looks synced.
-      final speed = 0.4 + random.nextDouble() * 1.1;
+      // Each star moves and twinkles to its own fast rhythm so the field feels lively.
+      final speed = 1.2 + random.nextDouble() * 2.6;
       final phase = random.nextDouble() * 2 * pi;
       final twinkle = (sin(clock.value * 2 * pi * speed + phase) + 1) / 2;
       final glow = pow(twinkle, 2).toDouble();
-      final drift = sin(clock.value * 2 * pi * 0.1 + phase) * 3;
-      final radius = 0.6 + random.nextDouble() * 1.6;
+      final driftY = sin(clock.value * 2 * pi * 0.6 + phase) * 7;
+      final driftX = cos(clock.value * 2 * pi * 0.4 + phase) * 5;
+      final radius = 0.6 + random.nextDouble() * 1.8;
       canvas.drawCircle(
-        at + Offset(0, drift),
-        radius + glow * 1.2,
+        at + Offset(driftX, driftY),
+        radius + glow * 1.8,
         Paint()
-          ..color = moon.withAlpha((25 + 190 * glow).round())
-          ..maskFilter = glow > 0.6
-              ? const MaskFilter.blur(BlurStyle.normal, 1.2)
+          ..color = moon.withAlpha((20 + 215 * glow).round())
+          ..maskFilter = glow > 0.5
+              ? const MaskFilter.blur(BlurStyle.normal, 1.6)
               : null,
       );
+      // Occasional brighter flare on the most lit-up stars for extra sparkle.
+      if (glow > 0.92) {
+        canvas.drawCircle(at + Offset(driftX, driftY), radius + 3.2,
+            Paint()..color = Colors.white.withAlpha(((glow - 0.92) * 12 * 255).round().clamp(0, 140)));
+      }
     }
   }
 
@@ -501,7 +507,7 @@ class WatchTab extends StatelessWidget {
       await db.doc('codes/$code').set({'owner': uid});
       if (context.mounted) open(context, code, code, true, start);
     } catch (_) {
-      if (context.mounted) say(context, 'ما زبط. تأكد من نشر القواعد الجديدة');
+      if (context.mounted) say(context, t('ما زبط. تأكد من نشر القواعد الجديدة', 'Something went wrong. Make sure the new rules are published'));
     }
   }
 
@@ -510,7 +516,7 @@ class WatchTab extends StatelessWidget {
     final code = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('رمز الدعوة'),
+        title: Text(t('رمز الدعوة', 'Invite code')),
         content: TextField(
           textDirection: TextDirection.ltr,
           textCapitalization: TextCapitalization.characters,
@@ -518,16 +524,16 @@ class WatchTab extends StatelessWidget {
           onChanged: (value) => typed = value,
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t('إلغاء', 'Cancel'))),
           TextButton(
               onPressed: () => Navigator.pop(dialog, typed.trim().toUpperCase()),
-              child: const Text('دخول')),
+              child: Text(t('دخول', 'Join'))),
         ],
       ),
     );
     if (code == null || !context.mounted) return;
     if (!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) {
-      say(context, 'الرمز 6 أحرف وأرقام');
+      say(context, t('الرمز 6 أحرف وأرقام', 'The code is 6 letters/numbers'));
       return;
     }
     try {
@@ -536,16 +542,16 @@ class WatchTab extends StatelessWidget {
       if (room.exists) {
         open(context, code, code, true);
       } else {
-        say(context, 'ما في غرفة بهالرمز');
+        say(context, t('ما في غرفة بهالرمز', 'No room with that code'));
       }
     } catch (_) {
-      if (context.mounted) say(context, 'ما زبط الدخول');
+      if (context.mounted) say(context, t('ما زبط الدخول', 'Could not join'));
     }
   }
 
   Future<void> duo(BuildContext context) async {
     if (friends.isEmpty) {
-      say(context, 'ضيف صديق من تبويب التواصل أول');
+      say(context, t('ضيف صديق من تبويب التواصل أول', 'Add a friend from the Chats tab first'));
       return;
     }
     await showModalBottomSheet<void>(
@@ -578,18 +584,18 @@ class WatchTab extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(children: [
               const Icon(Icons.nightlight_round, color: moon, size: 48),
-              const Text('ابدأ سهرة',
+              Text(t('ابدأ سهرة', 'Start a watch party'),
                   style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
               const SizedBox(height: 16),
-              optionCard(Icons.video_call_outlined, 'سهرة ثنائية',
-                  'ابعت فيلم من موبايلك لصديق واحد', () => pick('duo')),
-              optionCard(Icons.groups_outlined, 'غرفة جماعية', 'غرفة برمز دعوة لكل الشلة',
+              optionCard(Icons.video_call_outlined, t('سهرة ثنائية', 'Duo watch'),
+                  t('ابعت فيلم من موبايلك لصديق واحد', 'Stream a film from your phone to one friend'), () => pick('duo')),
+              optionCard(Icons.groups_outlined, t('غرفة جماعية', 'Group room'), t('غرفة برمز دعوة لكل الشلة', 'A room with an invite code for the whole group'),
                   () => pick('group')),
-              optionCard(Icons.link, 'مشاهدة عبر رابط', 'MP4، HLS، Drive، YouTube',
+              optionCard(Icons.link, t('مشاهدة عبر رابط', 'Watch via link'), 'MP4, HLS, Drive, YouTube',
                   () => pick('link')),
-              optionCard(Icons.folder_shared_outlined, 'ملف عند الكل',
-                  'كل واحد عنده نفس الفيلم، بلا استهلاك نت', () => pick('local')),
-              optionCard(Icons.cloud_upload_outlined, 'رفع فيلم', 'بترفعه مرة وبتحضروه سوا',
+              optionCard(Icons.folder_shared_outlined, t('ملف عند الكل', 'Everyone has the file'),
+                  t('كل واحد عنده نفس الفيلم، بلا استهلاك نت', 'Everyone already has the film, no data used'), () => pick('local')),
+              optionCard(Icons.cloud_upload_outlined, t('رفع فيلم', 'Upload a film'), t('بترفعه مرة وبتحضروه سوا', 'Upload it once and watch together'),
                   () => pick('upload')),
             ]),
           ),
@@ -620,7 +626,7 @@ class WatchTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('غرفة السهرة', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+      Text(t('غرفة السهرة', 'Watch Party'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
       const SizedBox(height: 14),
       ClipRRect(
         borderRadius: BorderRadius.circular(28),
@@ -632,17 +638,17 @@ class WatchTab extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
               child: Center(
                 child: Column(children: [
-                  const Text('يلا نسهر سوا',
+                  Text(t('يلا نسهر سوا', "Let's watch together"),
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 6),
-                  const Text('القمر طالع، ناقصنا الفيلم',
+                  Text(t('القمر طالع، ناقصنا الفيلم', 'The moon is up, just need a film'),
                       style: TextStyle(color: Colors.white60)),
                   const SizedBox(height: 22),
                   FilledButton(
                     style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 18)),
                     onPressed: () => startParty(context),
-                    child: const Text('ابدأ سهرة ✨',
+                    child: Text('${t('ابدأ سهرة', 'Start a party')} ✨',
                         style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                   ),
                 ]),
@@ -652,24 +658,24 @@ class WatchTab extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 18),
-      const Text('من وين فيكم تشاهدوا', style: TextStyle(color: Colors.white60)),
+      Text(t('من وين فيكم تشاهدوا', 'Where would you like to watch from'), style: TextStyle(color: Colors.white60)),
       const SizedBox(height: 8),
       SizedBox(
         height: 120,
         child: ListView(scrollDirection: Axis.horizontal, children: [
-          source(Icons.folder_outlined, 'من موبايلك', 'بث أو ملف عند الكل'),
-          source(Icons.smart_display_outlined, 'YouTube / Drive', 'روابط عامة'),
-          source(Icons.link, 'رابط مباشر', 'MP4 / HLS'),
+          source(Icons.folder_outlined, t('من موبايلك', 'From your phone'), t('بث أو ملف عند الكل', 'Stream or shared file')),
+          source(Icons.smart_display_outlined, 'YouTube / Drive', t('روابط عامة', 'Public links')),
+          source(Icons.link, t('رابط مباشر', 'Direct link'), 'MP4 / HLS'),
         ]),
       ),
       const SizedBox(height: 10),
       TextButton.icon(
           onPressed: () => joinRoom(context),
           icon: const Icon(Icons.key),
-          label: const Text('معك رمز دعوة؟ ادخل من هون')),
+          label: Text(t('معك رمز دعوة؟ ادخل من هون', 'Have an invite code? Enter it here'))),
       if (friends.isNotEmpty) ...[
         const SizedBox(height: 10),
-        const Text('سهراتك مع أصدقائك',
+        Text(t('سهراتك مع أصدقائك', 'Your parties with friends'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
         const SizedBox(height: 8),
         for (final l in friends)
@@ -749,7 +755,7 @@ class _WatchPageState extends State<WatchPage> {
     WakelockPlus.enable();
     unawaited(room.update({'viewers': FieldValue.arrayUnion([widget.me])}).catchError((_) {}));
     sub = room.snapshots().listen(changed, onError: (_) {
-      if (mounted) setState(() => status = 'ما في صلاحية. تأكد من نشر القواعد الجديدة');
+      if (mounted) setState(() => status = t('ما في صلاحية. تأكد من نشر القواعد الجديدة', 'No permission. Make sure the new rules are published'));
     });
     beat = Timer.periodic(const Duration(seconds: 5), (_) {
       if (isHost && video?.isPlaying == true) publish();
@@ -876,13 +882,13 @@ class _WatchPageState extends State<WatchPage> {
       if (total > 0 && got != total) throw const HttpException('incomplete');
       await part.rename(target);
       if (!mounted) return;
-      say(context, 'نزل الفيلم، صار فيكم تحضروه بدون تقطيع');
+      say(context, t('نزل الفيلم، صار فيكم تحضروه بدون تقطيع', 'The film downloaded, you can now watch it without stutter'));
       final stopped = stopPlayer();
       session = d['session'] as int?;
       await stopped;
       await startPlayer(data ?? d);
     } catch (_) {
-      if (mounted) say(context, 'ما زبط التنزيل، جرّب مرة تانية');
+      if (mounted) say(context, t('ما زبط التنزيل، جرّب مرة تانية', 'Download failed, try again'));
     } finally {
       client.close(force: true);
       try {
@@ -900,8 +906,9 @@ class _WatchPageState extends State<WatchPage> {
         child: Column(children: [
           LinearProgressIndicator(value: downloaded),
           Text(downloaded == null
-              ? 'عم ينزل... خليك بالصفحة'
-              : 'عم ينزل ${(downloaded! * 100).round()}% ، خليك بالصفحة'),
+              ? t('عم ينزل... خليك بالصفحة', 'Downloading... stay on this page')
+              : t('عم ينزل ${(downloaded! * 100).round()}% ، خليك بالصفحة',
+                  'Downloading ${(downloaded! * 100).round()}%... stay on this page')),
         ]),
       );
     }
@@ -909,7 +916,7 @@ class _WatchPageState extends State<WatchPage> {
     return TextButton.icon(
         onPressed: download,
         icon: const Icon(Icons.download),
-        label: const Text('تنزيل قبل المشاهدة (بدون تقطيع)'));
+        label: Text(t('تنزيل قبل المشاهدة (بدون تقطيع)', 'Download before watching (no stutter)')));
   }
 
   Future<void> changed(DocumentSnapshot<Map<String, dynamic>> snap) async {
@@ -922,8 +929,8 @@ class _WatchPageState extends State<WatchPage> {
         if (uid != widget.me && !nowViewers.contains(uid)) {
           unawaited(db.doc('users/$uid').get().then((u) {
             if (!mounted) return;
-            final n = u.data()?['name'] ?? 'صاحبك';
-            say(context, '$n غادر السهرة');
+            final n = u.data()?['name'] ?? t('صاحبك', 'Your friend');
+            say(context, t('$n غادر السهرة', '$n left the party'));
           }).catchError((_) {}));
         }
       }
@@ -960,7 +967,7 @@ class _WatchPageState extends State<WatchPage> {
         final sdp = await sender!.answer(d['offer'] as String);
         await room.update({'answer': sdp, 'answerFor': handled});
       } catch (_) {
-        if (mounted) setState(() => status = 'ما زبط الاتصال');
+        if (mounted) setState(() => status = t('ما زبط الاتصال', 'Connection failed'));
       }
     }
     if (receiver != null && d['answer'] != null && d['answerFor'] == conn && conn != null) {
@@ -999,7 +1006,7 @@ class _WatchPageState extends State<WatchPage> {
         final tube = TubePlayer(d['video'] as String, refresh);
         player = tube;
         setState(() {
-          status = 'عم يحمّل يوتيوب...';
+          status = t('عم يحمّل يوتيوب...', 'Loading YouTube...');
         });
         // The web view has to be on screen for YouTube to start.
         final starting = tube.initialize();
@@ -1011,7 +1018,7 @@ class _WatchPageState extends State<WatchPage> {
         if (d['mode'] == 'local') {
           final path = localFilms[widget.pair];
           if (path == null || !File(path).existsSync()) {
-            setState(() => status = 'اختار نفس الفيلم من موبايلك');
+            setState(() => status = t('اختار نفس الفيلم من موبايلك', 'Pick the same film from your phone'));
             return;
           }
         }
@@ -1025,17 +1032,20 @@ class _WatchPageState extends State<WatchPage> {
         } else if (d['host'] == widget.me) {
           final path = localFilms[widget.pair];
           if (path == null || !File(path).existsSync()) {
-            setState(() => status = 'اختار الفيلم من جديد');
+            setState(() => status = t('اختار الفيلم من جديد', 'Pick the film again'));
             return;
           }
           sender = FilmSender(File(path));
           controller = VideoPlayerController.file(File(path));
         } else {
-          setState(() => status = 'عم نتصل بموبايل صاحب الفيلم... لازم يكون فاتح الصفحة');
+          setState(() => status = t('عم نتصل بموبايل صاحب الفيلم... لازم يكون فاتح الصفحة', "Connecting to the owner's phone... they need the page open"));
           final r = FilmReceiver(d['size'] as int);
           receiver = r;
           r.onPreroll = (p) {
-            if (mounted) setState(() => status = 'عم يخزّن مؤقتاً... ${(p * 100).round()}%');
+            if (mounted) {
+              setState(() => status =
+                  t('عم يخزّن مؤقتاً... ${(p * 100).round()}%', 'Buffering... ${(p * 100).round()}%'));
+            }
           };
           final sdp = await r.offer();
           conn = nowMs();
@@ -1044,7 +1054,7 @@ class _WatchPageState extends State<WatchPage> {
           if (!mounted || mine != session) return;
           controller = VideoPlayerController.networkUrl(uri);
         }
-        setState(() => status = 'عم يحمّل الفيلم...');
+        setState(() => status = t('عم يحمّل الفيلم...', 'Loading the film...'));
         await controller.initialize();
         if (!mounted || mine != session) {
           await controller.dispose();
@@ -1063,7 +1073,8 @@ class _WatchPageState extends State<WatchPage> {
       if (mounted && mine == session) {
         setState(() {
           video = null;
-          status = 'ما زبط التشغيل. تأكدوا من النت، وإنو الرابط لملف فيديو مو لصفحة موقع';
+          status = t('ما زبط التشغيل. تأكدوا من النت، وإنو الرابط لملف فيديو مو لصفحة موقع',
+              'Playback failed. Check your internet, and that the link is a video file, not a web page');
         });
       }
     }
@@ -1128,7 +1139,7 @@ class _WatchPageState extends State<WatchPage> {
     if (asset == null || !mounted) return null;
     setState(() {
       busy = true;
-      status = 'عم جهّز الفيلم... الملف الكبير بدو وقت';
+      status = t('عم جهّز الفيلم... الملف الكبير بدو وقت', 'Preparing the film... a large file takes time');
     });
     final file = await asset.file;
     if (mounted) {
@@ -1155,7 +1166,7 @@ class _WatchPageState extends State<WatchPage> {
     final now = nowMs();
     await db
         .collection('friends/${widget.pair}/m')
-        .add({'from': widget.me, 'text': '🎬 يلا نحضر! افتح تبويب المشاهدة', 'at': now});
+        .add({'from': widget.me, 'text': t('🎬 يلا نحضر! افتح تبويب المشاهدة', "🎬 Let's watch! Open the Watch tab"), 'at': now});
     await db.doc('friends/${widget.pair}').update({'lastBy': widget.me, 'lastAt': now});
   }
 
@@ -1168,7 +1179,7 @@ class _WatchPageState extends State<WatchPage> {
       await removeUpload();
       await create({'mode': 'stream', 'size': size});
     } catch (_) {
-      if (mounted) say(context, 'ما زبطت العملية');
+      if (mounted) say(context, t('ما زبطت العملية', 'That did not work'));
     }
   }
 
@@ -1178,7 +1189,7 @@ class _WatchPageState extends State<WatchPage> {
       if (path == null || !mounted) return;
       final file = File(path);
       if (await file.length() > 2 * 1024 * 1024 * 1024) {
-        if (mounted) say(context, 'الفيلم أكبر من 2GB');
+        if (mounted) say(context, t('الفيلم أكبر من 2GB', 'The film is bigger than 2GB'));
         return;
       }
       final target = 'films/${widget.me}/${widget.pair}.mp4';
@@ -1201,7 +1212,7 @@ class _WatchPageState extends State<WatchPage> {
       await create({'mode': 'upload', 'url': await ref.getDownloadURL(), 'path': target});
       if (isOurCopy(file.path)) await file.delete();
     } catch (_) {
-      if (mounted) say(context, 'ما زبط الرفع. تأكد إنو Storage مفعّل ومنشورة قواعده');
+      if (mounted) say(context, t('ما زبط الرفع. تأكد إنو Storage مفعّل ومنشورة قواعده', 'Upload failed. Make sure Storage is enabled and its rules are published'));
     }
     if (mounted) {
       setState(() {
@@ -1220,7 +1231,7 @@ class _WatchPageState extends State<WatchPage> {
       await removeUpload();
       await create({'mode': 'local', 'size': size});
     } catch (_) {
-      if (mounted) say(context, 'ما زبطت العملية');
+      if (mounted) say(context, t('ما زبطت العملية', 'That did not work'));
     }
   }
 
@@ -1233,14 +1244,17 @@ class _WatchPageState extends State<WatchPage> {
       if (path == null || !mounted) return;
       final size = await File(path).length();
       if (!mounted) return;
-      if (size != d['size']) say(context, 'انتبه: ملفك مو نفس حجم ملف صاحب الغرفة');
+      if (size != d['size']) {
+        say(context,
+            t('انتبه: ملفك مو نفس حجم ملف صاحب الغرفة', "Heads up: your file isn't the same size as the room owner's"));
+      }
       localFilms[widget.pair] = path;
       final stopped = stopPlayer();
       session = d['session'] as int?;
       await stopped;
       await startPlayer(data ?? d);
     } catch (_) {
-      if (mounted) say(context, 'ما زبط اختيار الملف');
+      if (mounted) say(context, t('ما زبط اختيار الملف', 'Could not pick the file'));
     }
   }
 
@@ -1260,15 +1274,15 @@ class _WatchPageState extends State<WatchPage> {
               IconButton(
                   onPressed: () => Navigator.pop(sheet),
                   icon: const Icon(Icons.arrow_back)),
-              const Expanded(
-                child: Text('مشاهدة عبر رابط',
+              Expanded(
+                child: Text(t('مشاهدة عبر رابط', 'Watch via link'),
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               ),
               const SizedBox(width: 48),
             ]),
             const SizedBox(height: 8),
-            const Text('حط رابط فيديو من موقع، Drive، أو يوتيوب. بتزامن المشاهدة لكل الغرفة.',
+            Text(t('حط رابط فيديو من موقع، Drive، أو يوتيوب. بتزامن المشاهدة لكل الغرفة.', 'Paste a video link from a site, Drive, or YouTube. It syncs for the whole room.'),
                 textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
             const SizedBox(height: 16),
             Row(children: [
@@ -1276,7 +1290,7 @@ class _WatchPageState extends State<WatchPage> {
               const SizedBox(width: 10),
               Expanded(child: linkSourceCard(Icons.folder_outlined, 'Drive')),
               const SizedBox(width: 10),
-              Expanded(child: linkSourceCard(Icons.link, 'مباشر')),
+              Expanded(child: linkSourceCard(Icons.link, t('مباشر', 'Direct'))),
             ]),
             const SizedBox(height: 16),
             TextField(
@@ -1287,7 +1301,7 @@ class _WatchPageState extends State<WatchPage> {
               decoration: const InputDecoration(hintText: 'https://'),
             ),
             const SizedBox(height: 16),
-            mainButton('تشغيل', () => Navigator.pop(sheet, typed.trim())),
+            mainButton(t('تشغيل', 'Play'), () => Navigator.pop(sheet, typed.trim())),
           ]),
         ),
       ),
@@ -1295,13 +1309,13 @@ class _WatchPageState extends State<WatchPage> {
     if (link == null || !mounted) return;
     final uri = Uri.tryParse(link);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      say(context, 'الرابط لازم يبدأ بـ https://');
+      say(context, t('الرابط لازم يبدأ بـ https://', 'The link must start with https://'));
       return;
     }
     final youtube = uri.host.endsWith('youtube.com') || uri.host == 'youtu.be';
     final video = youtube ? youtubeId(link) : null;
     if (youtube && video == null) {
-      say(context, 'انسخ رابط الفيديو نفسه من يوتيوب');
+      say(context, t('انسخ رابط الفيديو نفسه من يوتيوب', 'Copy the actual video link from YouTube'));
       return;
     }
     try {
@@ -1310,7 +1324,7 @@ class _WatchPageState extends State<WatchPage> {
           ? {'mode': 'youtube', 'video': video}
           : {'mode': 'link', 'url': directLink(link)});
     } catch (_) {
-      if (mounted) say(context, 'ما زبطت العملية');
+      if (mounted) say(context, t('ما زبطت العملية', 'That did not work'));
     }
   }
 
@@ -1326,10 +1340,10 @@ class _WatchPageState extends State<WatchPage> {
 
   Future<void> chooseSource() async {
     const sources = [
-      (Icons.phone_iphone, '📱', 'بث من موبايلي', 'عرض مباشر لحظي لصديقك'),
-      (Icons.cloud_upload_outlined, '☁️', 'رفع فيلم', 'بترفعه مرة وبتحضروه سوا'),
-      (Icons.link, '🔗', 'مشاهدة عبر رابط', 'MP4، HLS، Drive، YouTube'),
-      (Icons.folder_shared_outlined, '🗂️', 'ملف عند الكل', 'كل واحد عنده نفس الفيلم'),
+      (Icons.phone_iphone, '📱', t('بث من موبايلي', 'Stream from my phone'), t('عرض مباشر لحظي لصديقك', 'A live stream for your friend')),
+      (Icons.cloud_upload_outlined, '☁️', t('رفع فيلم', 'Upload a film'), t('بترفعه مرة وبتحضروه سوا', 'Upload it once and watch together')),
+      (Icons.link, '🔗', t('مشاهدة عبر رابط', 'Watch via link'), 'MP4, HLS, Drive, YouTube'),
+      (Icons.folder_shared_outlined, '🗂️', t('ملف عند الكل', 'Everyone has the file'), t('كل واحد عنده نفس الفيلم', 'Everyone already has the film')),
     ];
     final values = ['stream', 'upload', 'link', 'local'];
     final source = await showModalBottomSheet<String>(
@@ -1342,7 +1356,7 @@ class _WatchPageState extends State<WatchPage> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(children: [
             const Icon(Icons.movie_creation_outlined, color: moon, size: 42),
-            const Text('اختار من وين تشاهدوا',
+            Text(t('اختار من وين تشاهدوا', 'Choose where to watch from'),
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
             const SizedBox(height: 14),
             for (var i = 0; i < sources.length; i++)
@@ -1390,7 +1404,7 @@ class _WatchPageState extends State<WatchPage> {
       }
       if (path != null && isOurCopy(path)) await File(path).delete();
     } catch (_) {
-      if (mounted) say(context, 'ما انحذف، جرّب مرة تانية');
+      if (mounted) say(context, t('ما انحذف، جرّب مرة تانية', 'Could not delete, try again'));
     }
   }
 
@@ -1414,7 +1428,7 @@ class _WatchPageState extends State<WatchPage> {
         await db.doc('friends/${widget.pair}').update({'lastBy': widget.me, 'lastAt': now});
       }
     } catch (_) {
-      if (mounted) say(context, 'ما انبعتت الرسالة');
+      if (mounted) say(context, t('ما انبعتت الرسالة', 'The message was not sent'));
     }
   }
 
@@ -1640,11 +1654,11 @@ class _WatchPageState extends State<WatchPage> {
         const SizedBox(height: 8),
         if (canChoose &&
             (data?['mode'] == null || (isHost && sender == null && data!['mode'] == 'stream')))
-          mainButton('🎬 اختار من وين تشاهدوا', busy ? null : chooseSource),
+          mainButton(t('🎬 اختار من وين تشاهدوا', '🎬 Choose where to watch from'), busy ? null : chooseSource),
         if (data?['mode'] == 'local' && video == null)
-          mainButton('🗂️ اختار نسختك من الفيلم', busy ? null : pickMine),
+          mainButton(t('🗂️ اختار نسختك من الفيلم', '🗂️ Pick your copy of the film'), busy ? null : pickMine),
         if (!canChoose && data?['mode'] == null)
-          const Text('استنى صاحب الغرفة يختار الفيلم', textAlign: TextAlign.center),
+          Text(t('استنى صاحب الغرفة يختار الفيلم', 'Wait for the room owner to pick the film'), textAlign: TextAlign.center),
       ]);
 
   Widget chat() => Column(children: [
@@ -1663,7 +1677,7 @@ class _WatchPageState extends State<WatchPage> {
                 itemCount: docs.length,
                 itemBuilder: (context, i) {
                   final m = docs[i].data();
-                  final who = m['from'] == widget.me ? 'أنا' : '${m['name'] ?? widget.name}';
+                  final who = m['from'] == widget.me ? t('أنا', 'Me') : '${m['name'] ?? widget.name}';
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Text('$who: ${m['text']}'),
@@ -1687,7 +1701,7 @@ class _WatchPageState extends State<WatchPage> {
             controller: text,
             onSubmitted: send,
             decoration: InputDecoration(
-              hintText: 'اكتب رسالة',
+              hintText: t('اكتب رسالة', 'Type a message'),
               suffixIcon:
                   IconButton(icon: const Icon(Icons.send), onPressed: () => send(text.text)),
             ),
@@ -1710,13 +1724,15 @@ class _WatchPageState extends State<WatchPage> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 48),
             const SizedBox(height: 10),
-            Text(isHost ? 'إنهاء السهرة؟' : 'مغادرة السهرة؟',
+            Text(isHost ? t('إنهاء السهرة؟', 'End the party?') : t('مغادرة السهرة؟', 'Leave the party?'),
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text(
                 isHost
-                    ? 'إذا أنهيتها، البث بيوقف وتنحذف الغرفة لكل المشاهدين.'
-                    : 'السهرة بتضل شغالة للباقين. رجعتك بترجعك على نفس اللحظة.',
+                    ? t('إذا أنهيتها، البث بيوقف وتنحذف الغرفة لكل المشاهدين.',
+                        'If you end it, playback stops and the room is deleted for everyone.')
+                    : t('السهرة بتضل شغالة للباقين. رجعتك بترجعك على نفس اللحظة.',
+                        "The party keeps going for the rest. Coming back just resumes where you left off."),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white60)),
             const SizedBox(height: 18),
@@ -1725,12 +1741,12 @@ class _WatchPageState extends State<WatchPage> {
                 style: FilledButton.styleFrom(
                     backgroundColor: Colors.redAccent, minimumSize: const Size.fromHeight(52)),
                 onPressed: () => Navigator.pop(sheet, 'end'),
-                child: const Text('إنهاء السهرة'),
+                child: Text(t('إنهاء السهرة', 'End the party')),
               ),
             const SizedBox(height: 8),
             TextButton(
                 onPressed: () => Navigator.pop(sheet, 'leave'),
-                child: Text(isHost ? 'خروج مؤقت بس' : 'مغادرة')),
+                child: Text(isHost ? t('خروج مؤقت بس', 'Just step out') : t('مغادرة', 'Leave'))),
           ]),
         ),
       ),
@@ -1756,7 +1772,9 @@ class _WatchPageState extends State<WatchPage> {
       child: Scaffold(
         appBar: full
             ? null
-            : AppBar(backgroundColor: card, title: Text(widget.code ? 'غرفة ${widget.pair}' : 'مع ${widget.name}'), actions: [
+            : AppBar(backgroundColor: card, title: Text(widget.code
+                ? '${t('غرفة', 'Room')} ${widget.pair}'
+                : '${t('مع', 'With')} ${widget.name}'), actions: [
                 IconButton(
                     tooltip: t('المشاهدين', 'Viewers'),
                     icon: Badge(
@@ -1768,13 +1786,13 @@ class _WatchPageState extends State<WatchPage> {
                       icon: const Icon(Icons.copy),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: widget.pair));
-                        say(context, 'انتسخ الرمز، ابعته لرفقاتك');
+                        say(context, t('انتسخ الرمز، ابعته لرفقاتك', 'Code copied, send it to your friends'));
                       }),
                 if (isHost && data?['mode'] != null)
                   TextButton.icon(
                       onPressed: busy ? null : end,
                       icon: const Icon(Icons.delete_forever),
-                      label: const Text('إنهاء وحذف')),
+                      label: Text(t('إنهاء وحذف', 'End and delete'))),
               ]),
         body: SafeArea(
           child: full && video != null
