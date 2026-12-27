@@ -8,7 +8,8 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -484,7 +485,13 @@ class WatchTab extends StatelessWidget {
           context,
           MaterialPageRoute(
               builder: (_) => WatchPage(
-                  pair: id, me: uid, name: name, myName: myName, code: code, start: start)));
+                  pair: id,
+                  me: uid,
+                  name: name,
+                  myName: myName,
+                  code: code,
+                  start: start,
+                  links: links)));
 
   Future<void> createRoom(BuildContext context, [String? start]) async {
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -685,11 +692,13 @@ class WatchPage extends StatefulWidget {
       required this.name,
       required this.myName,
       required this.code,
-      this.start});
+      this.start,
+      this.links = const []});
   final String pair, me, name, myName;
   final bool code;
   // What the person picked before the room opened.
   final String? start;
+  final List<Link> links;
   @override
   State<WatchPage> createState() => _WatchPageState();
 }
@@ -730,12 +739,15 @@ class _WatchPageState extends State<WatchPage> {
 
   bool get isHost => data?['host'] == widget.me;
   bool get canChoose => !widget.code || data?['owner'] == widget.me;
+  List<String> get viewers => (data?['viewers'] as List?)?.cast<String>() ?? const [];
+  List<String>? lastViewers;
 
   @override
   void initState() {
     super.initState();
     openChat = widget.pair;
     WakelockPlus.enable();
+    unawaited(room.update({'viewers': FieldValue.arrayUnion([widget.me])}).catchError((_) {}));
     sub = room.snapshots().listen(changed, onError: (_) {
       if (mounted) setState(() => status = 'ما في صلاحية. تأكد من نشر القواعد الجديدة');
     });
@@ -762,6 +774,7 @@ class _WatchPageState extends State<WatchPage> {
   void dispose() {
     openChat = null;
     WakelockPlus.disable();
+    unawaited(room.update({'viewers': FieldValue.arrayRemove([widget.me])}).catchError((_) {}));
     sub?.cancel();
     beat?.cancel();
     hideTimer?.cancel();
@@ -773,6 +786,40 @@ class _WatchPageState extends State<WatchPage> {
     SystemChrome.setPreferredOrientations([]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  Future<void> showViewers() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(t('المشاهدين الآن', 'Currently watching'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            for (final uid in viewers)
+              FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                future: db.doc('users/$uid').get(),
+                builder: (context, snap) {
+                  final u = snap.data?.data();
+                  return ListTile(
+                    leading: avatar(u?['photo'], 20),
+                    title: Text(uid == widget.me
+                        ? t('أنت', 'You')
+                        : '${u?['name'] ?? '...'}'),
+                    trailing: uid == data?['host']
+                        ? Icon(Icons.star, color: moon, size: 18)
+                        : null,
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   String copyPath(Object? id) => '${Directory.systemTemp.path}/film_${widget.pair}_$id.mp4';
@@ -868,6 +915,20 @@ class _WatchPageState extends State<WatchPage> {
   Future<void> changed(DocumentSnapshot<Map<String, dynamic>> snap) async {
     if (!mounted) return;
     final d = snap.data();
+    final nowViewers = (d?['viewers'] as List?)?.cast<String>() ?? const <String>[];
+    final before = lastViewers;
+    if (before != null) {
+      for (final uid in before) {
+        if (uid != widget.me && !nowViewers.contains(uid)) {
+          unawaited(db.doc('users/$uid').get().then((u) {
+            if (!mounted) return;
+            final n = u.data()?['name'] ?? 'صاحبك';
+            say(context, '$n غادر السهرة');
+          }).catchError((_) {}));
+        }
+      }
+    }
+    lastViewers = nowViewers;
     setState(() => data = d);
     if (!started) {
       started = true;
@@ -1063,11 +1124,13 @@ class _WatchPageState extends State<WatchPage> {
       presetFilm = null;
       return preset;
     }
+    final asset = await pickPhoneVideo(context);
+    if (asset == null || !mounted) return null;
     setState(() {
       busy = true;
       status = 'عم جهّز الفيلم... الملف الكبير بدو وقت';
     });
-    final file = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    final file = await asset.file;
     if (mounted) {
       setState(() {
         busy = false;
@@ -1471,7 +1534,103 @@ class _WatchPageState extends State<WatchPage> {
     ]);
   }
 
+  Widget stepDot(bool active, bool done, String label) => Expanded(
+        child: Column(children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor: done || active ? moon : Colors.white24,
+            child: done
+                ? const Icon(Icons.check, size: 16, color: night)
+                : Text('', style: const TextStyle(color: night)),
+          ),
+          const SizedBox(height: 4),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 11, color: active || done ? Colors.white : Colors.white38)),
+        ]),
+      );
+
+  // Shown for group rooms while fewer than 2 people are in: room code, an
+  // out-of-app invite link, inviting a friend from inside the app, and a
+  // 3-step progress tracker. The host's video source is already being
+  // picked/prepared in the background while this is on screen (see setup()).
+  Widget waitingRoom() {
+    final gotFriend = viewers.length > 1;
+    final modeReady = data?['mode'] != null && progress == null && !busy;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(22)),
+      child: Column(children: [
+        const Icon(Icons.hourglass_top, color: moon, size: 36),
+        Text(t('بانتظار صديقك...', 'Waiting for a friend...'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(widget.pair,
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 3)),
+          IconButton(
+              icon: const Icon(Icons.copy, size: 18),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: widget.pair));
+                say(context, t('انتسخ الرمز', 'Code copied'));
+              }),
+          IconButton(
+              icon: const Icon(Icons.ios_share, size: 18),
+              onPressed: () => Share.share(t(
+                  'تعال شاهد معي على قمر 🌙\nرمز الدعوة: ${widget.pair}\nhttps://qamar.app/join/${widget.pair}',
+                  'Join me on Qamar 🌙\nInvite code: ${widget.pair}\nhttps://qamar.app/join/${widget.pair}'))),
+          IconButton(
+              icon: const Icon(Icons.person_add_alt, size: 18), onPressed: inviteFriend),
+        ]),
+        const SizedBox(height: 14),
+        Row(children: [
+          stepDot(!gotFriend, gotFriend, t('بانتظار', 'Waiting')),
+          stepDot(gotFriend && !modeReady, modeReady, t('تحضير الفيديو', 'Loading video')),
+          stepDot(gotFriend && modeReady, gotFriend && modeReady, t('جاهزين', 'Ready')),
+        ]),
+      ]),
+    );
+  }
+
+  Future<void> inviteFriend() async {
+    final friends =
+        widget.links.where((l) => l.data['status'] == 'accepted').toList();
+    if (friends.isEmpty) {
+      say(context, t('ما في أصحاب مضافين', 'No friends added yet'));
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+        for (final l in friends)
+          UserTile(
+            key: ValueKey(l.id),
+            uid: l.other(widget.me),
+            onTap: (name) async {
+              Navigator.pop(sheet);
+              final otherUid = l.other(widget.me);
+              await db.collection('friends/${l.id}/m').add({
+                'from': widget.me,
+                'text': t('🎬 انضم لسهرتنا على قمر، رمز الدعوة: ${widget.pair}',
+                    '🎬 Join our Qamar watch party, invite code: ${widget.pair}'),
+                'at': nowMs(),
+              });
+              await db.doc('friends/${l.id}').update({'lastBy': widget.me, 'lastAt': nowMs()});
+              if (mounted) {
+                say(context, t('انبعتت الدعوة', 'Invite sent'));
+              }
+            },
+          ),
+      ]),
+    );
+  }
+
   Widget setup() => ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+        if (widget.code && viewers.length < 2) waitingRoom(),
         if (status.isNotEmpty) Text(status, textAlign: TextAlign.center),
         if (progress != null) ...[
           const SizedBox(height: 8),
@@ -1598,6 +1757,12 @@ class _WatchPageState extends State<WatchPage> {
         appBar: full
             ? null
             : AppBar(backgroundColor: card, title: Text(widget.code ? 'غرفة ${widget.pair}' : 'مع ${widget.name}'), actions: [
+                IconButton(
+                    tooltip: t('المشاهدين', 'Viewers'),
+                    icon: Badge(
+                        label: Text('${viewers.length}'),
+                        child: const Icon(Icons.people_outline)),
+                    onPressed: showViewers),
                 if (widget.code)
                   IconButton(
                       icon: const Icon(Icons.copy),
@@ -1623,4 +1788,100 @@ class _WatchPageState extends State<WatchPage> {
       ),
     );
   }
+}
+
+// A grid of this phone's own videos (thumbnail, duration, size) used to pick
+// a film to stream or share, instead of the generic system gallery picker.
+Future<AssetEntity?> pickPhoneVideo(BuildContext context) async {
+  final permission = await PhotoManager.requestPermissionExtend(
+      requestOption: const PermissionRequestOption(
+          androidPermission: AndroidPermission(type: RequestType.video, mediaLocation: false)));
+  if (!permission.hasAccess) {
+    if (context.mounted) {
+      say(context, t('لازم صلاحية الوصول للفيديوهات', 'Video access permission is needed'));
+    }
+    return null;
+  }
+  final albums = await PhotoManager.getAssetPathList(type: RequestType.video);
+  if (albums.isEmpty) {
+    if (context.mounted) say(context, t('ما في فيديوهات بهالهاتف', 'No videos on this phone'));
+    return null;
+  }
+  final all = albums.firstWhere((a) => a.isAll, orElse: () => albums.first);
+  final videos = await all.getAssetListPaged(page: 0, size: 200);
+  if (!context.mounted) return null;
+  return showModalBottomSheet<AssetEntity>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: card,
+    builder: (sheet) => DraggableScrollableSheet(
+      initialChildSize: 0.75,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (context, scroll) => videos.isEmpty
+          ? Center(child: Text(t('ما في فيديوهات', 'No videos')))
+          : GridView.builder(
+              controller: scroll,
+              padding: const EdgeInsets.all(12),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.95),
+              itemCount: videos.length,
+              itemBuilder: (context, i) => PhoneVideoTile(
+                  video: videos[i], onTap: () => Navigator.pop(sheet, videos[i])),
+            ),
+    ),
+  );
+}
+
+class PhoneVideoTile extends StatefulWidget {
+  const PhoneVideoTile({super.key, required this.video, required this.onTap});
+  final AssetEntity video;
+  final VoidCallback onTap;
+  @override
+  State<PhoneVideoTile> createState() => _PhoneVideoTileState();
+}
+
+class _PhoneVideoTileState extends State<PhoneVideoTile> {
+  Uint8List? thumb;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.video.thumbnailDataWithSize(const ThumbnailSize(400, 300)).then((bytes) {
+      if (mounted) setState(() => thumb = bytes);
+    });
+  }
+
+  String clockLen(Duration d) {
+    final s = d.inSeconds;
+    final rest = '${(s ~/ 60 % 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+    return s >= 3600 ? '${s ~/ 3600}:$rest' : rest;
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: widget.onTap,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(fit: StackFit.expand, children: [
+            Container(
+                color: night,
+                child: thumb == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : Image.memory(thumb!, fit: BoxFit.cover)),
+            Positioned(
+              right: 6,
+              bottom: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                    color: Colors.black.withAlpha(160), borderRadius: BorderRadius.circular(8)),
+                child: Text(clockLen(widget.video.videoDuration),
+                    style: const TextStyle(fontSize: 11)),
+              ),
+            ),
+          ]),
+        ),
+      );
 }
