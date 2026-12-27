@@ -366,24 +366,102 @@ String? youtubeId(String link) =>
         .firstMatch(link)
         ?.group(1);
 
+const panel = Color(0xFF1E2250);
+
+// Twinkling stars behind the main card.
+class Stars extends StatefulWidget {
+  const Stars({super.key});
+  @override
+  State<Stars> createState() => _StarsState();
+}
+
+class _StarsState extends State<Stars> with SingleTickerProviderStateMixin {
+  late final AnimationController clock =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+
+  @override
+  void dispose() {
+    clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: StarPainter(clock));
+}
+
+class StarPainter extends CustomPainter {
+  StarPainter(this.clock) : super(repaint: clock);
+  final Animation<double> clock;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = Random(7);
+    for (var i = 0; i < 45; i++) {
+      final at = Offset(random.nextDouble() * size.width, random.nextDouble() * size.height);
+      final glow = 0.5 + 0.5 * sin((clock.value + random.nextDouble()) * 2 * pi);
+      canvas.drawCircle(at, 0.8 + random.nextDouble() * 1.8,
+          Paint()..color = moon.withAlpha((40 + 150 * glow).round()));
+    }
+  }
+
+  @override
+  bool shouldRepaint(StarPainter old) => false;
+}
+
+// A large tappable card with an icon, a title and one line under it.
+Widget optionCard(IconData icon, String title, String text, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: panel,
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration:
+                    BoxDecoration(color: night, borderRadius: BorderRadius.circular(16)),
+                child: Icon(icon, color: moon, size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  Text(text, style: const TextStyle(color: Colors.white60)),
+                ]),
+              ),
+              const Icon(Icons.arrow_forward, color: Colors.white38),
+            ]),
+          ),
+        ),
+      ),
+    );
+
 class WatchTab extends StatelessWidget {
   const WatchTab({super.key, required this.uid, required this.myName, required this.links});
   final String uid, myName;
   final List<Link> links;
 
-  void open(BuildContext context, String id, String name, bool code) => Navigator.push(
-      context,
-      MaterialPageRoute(
-          builder: (_) =>
-              WatchPage(pair: id, me: uid, name: name, myName: myName, code: code)));
+  List<Link> get friends => links.where((l) => l.data['status'] == 'accepted').toList();
 
-  Future<void> createRoom(BuildContext context) async {
+  void open(BuildContext context, String id, String name, bool code, [String? start]) =>
+      Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => WatchPage(
+                  pair: id, me: uid, name: name, myName: myName, code: code, start: start)));
+
+  Future<void> createRoom(BuildContext context, [String? start]) async {
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final random = Random.secure();
     final code = List.generate(6, (_) => letters[random.nextInt(letters.length)]).join();
     try {
       await db.doc('codes/$code').set({'owner': uid});
-      if (context.mounted) open(context, code, code, true);
+      if (context.mounted) open(context, code, code, true, start);
     } catch (_) {
       if (context.mounted) say(context, 'ما زبط. تأكد من نشر القواعد الجديدة');
     }
@@ -417,32 +495,153 @@ class WatchTab extends StatelessWidget {
     try {
       final room = await db.doc('codes/$code').get();
       if (!context.mounted) return;
-      room.exists ? open(context, code, code, true) : say(context, 'ما في غرفة بهالرمز');
+      if (room.exists) {
+        open(context, code, code, true);
+      } else {
+        say(context, 'ما في غرفة بهالرمز');
+      }
     } catch (_) {
       if (context.mounted) say(context, 'ما زبط الدخول');
     }
   }
 
+  Future<void> duo(BuildContext context) async {
+    if (friends.isEmpty) {
+      say(context, 'ضيف صديق من تبويب التواصل أول');
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+        for (final l in friends)
+          UserTile(
+            key: ValueKey(l.id),
+            uid: l.other(uid),
+            onTap: (name) {
+              Navigator.pop(sheet);
+              open(context, l.id, name, false, 'stream');
+            },
+          ),
+      ]),
+    );
+  }
+
+  Future<void> startParty(BuildContext context) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: card,
+      builder: (sheet) {
+        void pick(String value) => Navigator.pop(sheet, value);
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(children: [
+              const Icon(Icons.nightlight_round, color: moon, size: 48),
+              const Text('ابدأ سهرة',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 16),
+              optionCard(Icons.video_call_outlined, 'سهرة ثنائية',
+                  'ابعت فيلم من موبايلك لصديق واحد', () => pick('duo')),
+              optionCard(Icons.groups_outlined, 'غرفة جماعية', 'غرفة برمز دعوة لكل الشلة',
+                  () => pick('group')),
+              optionCard(Icons.link, 'مشاهدة عبر رابط', 'MP4، HLS، Drive، YouTube',
+                  () => pick('link')),
+              optionCard(Icons.folder_shared_outlined, 'ملف عند الكل',
+                  'كل واحد عنده نفس الفيلم، بلا استهلاك نت', () => pick('local')),
+              optionCard(Icons.cloud_upload_outlined, 'رفع فيلم', 'بترفعه مرة وبتحضروه سوا',
+                  () => pick('upload')),
+            ]),
+          ),
+        );
+      },
+    );
+    if (choice == null || !context.mounted) return;
+    if (choice == 'duo') {
+      await duo(context);
+    } else {
+      await createRoom(context, choice == 'group' ? null : choice);
+    }
+  }
+
+  Widget source(IconData icon, String title, String text) => Container(
+        width: 170,
+        margin: const EdgeInsetsDirectional.only(end: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(20)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: moon),
+          const Spacer(),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(text, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final friends = links.where((l) => l.data['status'] == 'accepted').toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
-      mainButton('➕ غرفة جديدة برمز دعوة', () => createRoom(context)),
-      const SizedBox(height: 8),
-      OutlinedButton(
-          onPressed: () => joinRoom(context), child: const Text('🔑 دخول برمز دعوة')),
-      const SizedBox(height: 20),
-      const Text('أو احضر مع صديق',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
-      const SizedBox(height: 8),
-      if (friends.isEmpty) const Text('ضيف صديق من تبويب التواصل أول'),
-      for (final l in friends)
-        UserTile(
-          key: ValueKey(l.id),
-          uid: l.other(uid),
-          actions: const [Icon(Icons.play_circle_outline, color: moon, size: 32)],
-          onTap: (name) => open(context, l.id, name, false),
+      const Text('غرفة السهرة', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 14),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Container(
+          color: card,
+          child: Stack(children: [
+            const Positioned.fill(child: Stars()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+              child: Center(
+                child: Column(children: [
+                  const Text('يلا نسهر سوا',
+                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 6),
+                  const Text('القمر طالع، ناقصنا الفيلم',
+                      style: TextStyle(color: Colors.white60)),
+                  const SizedBox(height: 22),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 18)),
+                    onPressed: () => startParty(context),
+                    child: const Text('ابدأ سهرة ✨',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                ]),
+              ),
+            ),
+          ]),
         ),
+      ),
+      const SizedBox(height: 18),
+      const Text('من وين فيكم تشاهدوا', style: TextStyle(color: Colors.white60)),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 120,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          source(Icons.folder_outlined, 'من موبايلك', 'بث أو ملف عند الكل'),
+          source(Icons.smart_display_outlined, 'YouTube / Drive', 'روابط عامة'),
+          source(Icons.link, 'رابط مباشر', 'MP4 / HLS'),
+        ]),
+      ),
+      const SizedBox(height: 10),
+      TextButton.icon(
+          onPressed: () => joinRoom(context),
+          icon: const Icon(Icons.key),
+          label: const Text('معك رمز دعوة؟ ادخل من هون')),
+      if (friends.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        const Text('سهراتك مع أصدقائك',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
+        const SizedBox(height: 8),
+        for (final l in friends)
+          UserTile(
+            key: ValueKey(l.id),
+            uid: l.other(uid),
+            actions: const [Icon(Icons.play_circle_outline, color: moon, size: 32)],
+            onTap: (name) => open(context, l.id, name, false),
+          ),
+      ],
     ]);
   }
 }
@@ -454,9 +653,12 @@ class WatchPage extends StatefulWidget {
       required this.me,
       required this.name,
       required this.myName,
-      required this.code});
+      required this.code,
+      this.start});
   final String pair, me, name, myName;
   final bool code;
+  // What the person picked before the room opened.
+  final String? start;
   @override
   State<WatchPage> createState() => _WatchPageState();
 }
@@ -487,6 +689,7 @@ class _WatchPageState extends State<WatchPage> {
   bool busy = false;
   bool full = false;
   bool downloading = false;
+  bool started = false;
   double? downloaded;
 
   bool get isHost => data?['host'] == widget.me;
@@ -614,6 +817,11 @@ class _WatchPageState extends State<WatchPage> {
     if (!mounted) return;
     final d = snap.data();
     setState(() => data = d);
+    if (!started) {
+      started = true;
+      final start = widget.start;
+      if (start != null && canChoose && d?['mode'] == null) unawaited(act(start));
+    }
     if (d == null || d['mode'] == null) {
       cleanCopies();
       await stopPlayer();
@@ -683,11 +891,20 @@ class _WatchPageState extends State<WatchPage> {
         if (!mounted || mine != session) return;
       } else {
         VideoPlayerController controller;
+        if (d['mode'] == 'local') {
+          final path = localFilms[widget.pair];
+          if (path == null || !File(path).existsSync()) {
+            setState(() => status = 'اختار نفس الفيلم من موبايلك');
+            return;
+          }
+        }
         final copy = File(copyPath(d['session']));
         if ((d['mode'] == 'upload' || d['mode'] == 'link') && copy.existsSync()) {
           controller = VideoPlayerController.file(copy);
         } else if (d['mode'] == 'upload' || d['mode'] == 'link') {
           controller = VideoPlayerController.networkUrl(Uri.parse(d['url'] as String));
+        } else if (d['mode'] == 'local') {
+          controller = VideoPlayerController.file(File(localFilms[widget.pair]!));
         } else if (d['host'] == widget.me) {
           final path = localFilms[widget.pair];
           if (path == null || !File(path).existsSync()) {
@@ -726,7 +943,7 @@ class _WatchPageState extends State<WatchPage> {
       if (mounted && mine == session) {
         setState(() {
           video = null;
-          status = 'ما زبط التشغيل. تأكدوا من النت ومن الرابط';
+          status = 'ما زبط التشغيل. تأكدوا من النت، وإنو الرابط لملف فيديو مو لصفحة موقع';
         });
       }
     }
@@ -867,23 +1084,51 @@ class _WatchPageState extends State<WatchPage> {
     }
   }
 
-  Future<void> linkFilm(String source) async {
-    const hints = {
-      'bunny': 'رابط HLS (آخره playlist.m3u8)',
-      'dropbox': 'رابط مشاركة Dropbox',
-      'drive': 'رابط مشاركة Google Drive',
-      'youtube': 'رابط يوتيوب',
-    };
+  Future<void> localFilm() async {
+    try {
+      final path = await pickFilm();
+      if (path == null || !mounted) return;
+      final size = await File(path).length();
+      localFilms[widget.pair] = path;
+      await removeUpload();
+      await create({'mode': 'local', 'size': size});
+    } catch (_) {
+      if (mounted) say(context, 'ما زبطت العملية');
+    }
+  }
+
+  // Someone else chose "everyone has the file": pick this phone's copy.
+  Future<void> pickMine() async {
+    final d = data;
+    if (d == null) return;
+    try {
+      final path = await pickFilm();
+      if (path == null || !mounted) return;
+      final size = await File(path).length();
+      if (!mounted) return;
+      if (size != d['size']) say(context, 'انتبه: ملفك مو نفس حجم ملف صاحب الغرفة');
+      localFilms[widget.pair] = path;
+      final stopped = stopPlayer();
+      session = d['session'] as int?;
+      await stopped;
+      await startPlayer(data ?? d);
+    } catch (_) {
+      if (mounted) say(context, 'ما زبط اختيار الملف');
+    }
+  }
+
+  Future<void> linkFilm() async {
     var typed = '';
     final link = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(hints[source]!),
+        title: const Text('رابط الفيلم'),
         content: TextField(
           keyboardType: TextInputType.url,
           textDirection: TextDirection.ltr,
           onChanged: (value) => typed = value,
-          decoration: const InputDecoration(hintText: 'https://'),
+          decoration: const InputDecoration(
+              hintText: 'https://', helperText: 'MP4, HLS, Dropbox, Drive, YouTube'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
@@ -894,23 +1139,20 @@ class _WatchPageState extends State<WatchPage> {
     );
     if (link == null || !mounted) return;
     final uri = Uri.tryParse(link);
-    final host = uri?.host ?? '';
-    final ok = uri != null &&
-        uri.scheme == 'https' &&
-        switch (source) {
-          'bunny' => uri.path.endsWith('.m3u8'),
-          'dropbox' => host.endsWith('dropbox.com'),
-          'drive' => host == 'drive.google.com',
-          _ => youtubeId(link) != null,
-        };
-    if (!ok) {
-      say(context, 'الرابط مو مناسب: ${hints[source]}');
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      say(context, 'الرابط لازم يبدأ بـ https://');
+      return;
+    }
+    final youtube = uri.host.endsWith('youtube.com') || uri.host == 'youtu.be';
+    final video = youtube ? youtubeId(link) : null;
+    if (youtube && video == null) {
+      say(context, 'انسخ رابط الفيديو نفسه من يوتيوب');
       return;
     }
     try {
       await removeUpload();
-      await create(source == 'youtube'
-          ? {'mode': 'youtube', 'video': youtubeId(link)}
+      await create(video != null
+          ? {'mode': 'youtube', 'video': video}
           : {'mode': 'link', 'url': directLink(link)});
     } catch (_) {
       if (mounted) say(context, 'ما زبطت العملية');
@@ -921,10 +1163,8 @@ class _WatchPageState extends State<WatchPage> {
     const sources = [
       ('stream', '📱', 'بث من موبايلي'),
       ('upload', '☁️', 'رفع فيلم'),
-      ('bunny', '🐰', 'Bunny'),
-      ('dropbox', '📦', 'Dropbox'),
-      ('drive', '📁', 'Google Drive'),
-      ('youtube', '▶️', 'YouTube'),
+      ('link', '🔗', 'مشاهدة عبر رابط'),
+      ('local', '🗂️', 'ملف عند الكل'),
     ];
     final source = await showModalBottomSheet<String>(
       context: context,
@@ -943,12 +1183,18 @@ class _WatchPageState extends State<WatchPage> {
       ),
     );
     if (source == null || !mounted) return;
+    await act(source);
+  }
+
+  Future<void> act(String source) async {
     if (source == 'stream') {
       await streamFilm();
     } else if (source == 'upload') {
       await uploadFilm();
+    } else if (source == 'local') {
+      await localFilm();
     } else {
-      await linkFilm(source);
+      await linkFilm();
     }
   }
 
@@ -1064,6 +1310,8 @@ class _WatchPageState extends State<WatchPage> {
         if (canChoose &&
             (data?['mode'] == null || (isHost && sender == null && data!['mode'] == 'stream')))
           mainButton('🎬 اختار من وين تشاهدوا', busy ? null : chooseSource),
+        if (data?['mode'] == 'local' && video == null)
+          mainButton('🗂️ اختار نسختك من الفيلم', busy ? null : pickMine),
         if (!canChoose && data?['mode'] == null)
           const Text('استنى صاحب الغرفة يختار الفيلم', textAlign: TextAlign.center),
       ]);
