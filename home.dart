@@ -215,7 +215,7 @@ class _LibraryHomeState extends State<LibraryHome> {
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('سهرة مع أصحابك',
+                  Text(t('سهرة مع أصحابك', 'Watch with friends'),
                       style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: moon)),
                   SizedBox(height: 6),
                   Text('احضروا سوا من موبايلك أو من رابط'),
@@ -235,7 +235,7 @@ class _LibraryHomeState extends State<LibraryHome> {
             child: TextField(
               onChanged: (value) => setState(() => query = value.trim().toLowerCase()),
               decoration: InputDecoration(
-                hintText: 'ابحث عن فيديو...',
+                hintText: t('ابحث عن فيديو...', 'Search videos...'),
                 prefixIcon: const Icon(Icons.search),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
@@ -247,7 +247,7 @@ class _LibraryHomeState extends State<LibraryHome> {
               onTap: widget.onAccount, child: avatar(widget.profile['photo'], 26)),
         ]),
         const SizedBox(height: 10),
-        Row(children: [tab('مكتبتي', 0), tab('متابعة المشاهدة', 1), tab('المفضلة', 2)]),
+        Row(children: [tab(t('مكتبتي', 'Library'), 0), tab(t('متابعة المشاهدة', 'Continue'), 1), tab(t('المفضلة', 'Favorites'), 2)]),
         const SizedBox(height: 10),
         if (section == 0) ...[
           banner(),
