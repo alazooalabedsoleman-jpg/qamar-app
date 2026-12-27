@@ -549,26 +549,11 @@ class WatchTab extends StatelessWidget {
     }
   }
 
+  // Duo watch: pick the video first, then land on the same invite screen as a
+  // group room (link / code / invite a friend in-app) so the host can bring a
+  // specific friend in before anyone presses play.
   Future<void> duo(BuildContext context) async {
-    if (friends.isEmpty) {
-      say(context, t('ضيف صديق من تبويب التواصل أول', 'Add a friend from the Chats tab first'));
-      return;
-    }
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
-        for (final l in friends)
-          UserTile(
-            key: ValueKey(l.id),
-            uid: l.other(uid),
-            onTap: (name) {
-              Navigator.pop(sheet);
-              open(context, l.id, name, false, 'stream');
-            },
-          ),
-      ]),
-    );
+    await createRoom(context, 'ask');
   }
 
   Future<void> startParty(BuildContext context) async {
@@ -610,18 +595,39 @@ class WatchTab extends StatelessWidget {
     }
   }
 
-  Widget source(IconData icon, String title, String text) => Container(
-        width: 170,
-        margin: const EdgeInsetsDirectional.only(end: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(20)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: moon),
-          const Spacer(),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          Text(text, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-        ]),
+  Widget source(IconData icon, String title, String text, VoidCallback onTap) => Padding(
+        padding: const EdgeInsetsDirectional.only(end: 10),
+        child: Material(
+          color: card,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onTap,
+            child: Container(
+              width: 170,
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(icon, color: moon),
+                const Spacer(),
+                Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(text, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+              ]),
+            ),
+          ),
+        ),
       );
+
+  // Tapping "from your phone" jumps straight to the phone-video grid; tapping
+  // "YouTube / Drive" jumps straight to the link sheet, with a room created
+  // to hold whichever is picked.
+  Future<void> pickFromHome(BuildContext context) async {
+    final asset = await pickPhoneVideo(context);
+    if (asset == null || !context.mounted) return;
+    final file = await asset.file;
+    if (file == null) return;
+    presetFilm = file.path;
+    await createRoom(context, 'stream');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -663,9 +669,10 @@ class WatchTab extends StatelessWidget {
       SizedBox(
         height: 120,
         child: ListView(scrollDirection: Axis.horizontal, children: [
-          source(Icons.folder_outlined, t('من موبايلك', 'From your phone'), t('بث أو ملف عند الكل', 'Stream or shared file')),
-          source(Icons.smart_display_outlined, 'YouTube / Drive', t('روابط عامة', 'Public links')),
-          source(Icons.link, t('رابط مباشر', 'Direct link'), 'MP4 / HLS'),
+          source(Icons.folder_outlined, t('من موبايلك', 'From your phone'),
+              t('بث أو ملف عند الكل', 'Stream or shared file'), () => pickFromHome(context)),
+          source(Icons.smart_display_outlined, 'YouTube / Drive', t('روابط عامة', 'Public links'),
+              () => createRoom(context, 'link')),
         ]),
       ),
       const SizedBox(height: 10),
@@ -673,10 +680,40 @@ class WatchTab extends StatelessWidget {
           onPressed: () => joinRoom(context),
           icon: const Icon(Icons.key),
           label: Text(t('معك رمز دعوة؟ ادخل من هون', 'Have an invite code? Enter it here'))),
+      const SizedBox(height: 14),
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: db.collection('codes').where('members', arrayContains: uid).snapshots(),
+        builder: (context, snap) {
+          final rooms = snap.data?.docs ?? [];
+          if (rooms.isEmpty) return const SizedBox.shrink();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t('غرفك المفتوحة حالياً', 'Your open rooms'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
+            const SizedBox(height: 8),
+            for (final r in rooms)
+              Card(
+                color: card,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: ListTile(
+                  leading: const Icon(Icons.door_back_door_outlined, color: moon),
+                  title: Text('${t('غرفة', 'Room')} ${r.id}'),
+                  trailing: const Icon(Icons.login, color: moon),
+                  onTap: () => open(context, r.id, r.id, true),
+                ),
+              ),
+            const SizedBox(height: 10),
+          ]);
+        },
+      ),
+      TextButton.icon(
+          onPressed: () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => FriendsPage(uid: uid))),
+          icon: const Icon(Icons.group_outlined),
+          label: Text(t('الأصدقاء', 'Friends'))),
       if (friends.isNotEmpty) ...[
         const SizedBox(height: 10),
         Text(t('سهراتك مع أصدقائك', 'Your parties with friends'),
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
         const SizedBox(height: 8),
         for (final l in friends)
           UserTile(
@@ -753,7 +790,9 @@ class _WatchPageState extends State<WatchPage> {
     super.initState();
     openChat = widget.pair;
     WakelockPlus.enable();
-    unawaited(room.update({'viewers': FieldValue.arrayUnion([widget.me])}).catchError((_) {}));
+    unawaited(room
+        .update({'viewers': FieldValue.arrayUnion([widget.me]), 'members': FieldValue.arrayUnion([widget.me])})
+        .catchError((_) {}));
     sub = room.snapshots().listen(changed, onError: (_) {
       if (mounted) setState(() => status = t('ما في صلاحية. تأكد من نشر القواعد الجديدة', 'No permission. Make sure the new rules are published'));
     });
@@ -940,7 +979,9 @@ class _WatchPageState extends State<WatchPage> {
     if (!started) {
       started = true;
       final start = widget.start;
-      if (start != null && canChoose && d?['mode'] == null) {
+      if (start == 'ask' && canChoose && d?['mode'] == null) {
+        unawaited(chooseSource());
+      } else if (start != null && canChoose && d?['mode'] == null) {
         unawaited(act(start));
       } else {
         presetFilm = null;
@@ -1339,7 +1380,7 @@ class _WatchPageState extends State<WatchPage> {
       );
 
   Future<void> chooseSource() async {
-    const sources = [
+    final sources = [
       (Icons.phone_iphone, '📱', t('بث من موبايلي', 'Stream from my phone'), t('عرض مباشر لحظي لصديقك', 'A live stream for your friend')),
       (Icons.cloud_upload_outlined, '☁️', t('رفع فيلم', 'Upload a film'), t('بترفعه مرة وبتحضروه سوا', 'Upload it once and watch together')),
       (Icons.link, '🔗', t('مشاهدة عبر رابط', 'Watch via link'), 'MP4, HLS, Drive, YouTube'),
