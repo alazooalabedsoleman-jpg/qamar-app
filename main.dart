@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'home.dart';
 import 'watch.dart';
 
 const moon = Color(0xFFFFD877);
@@ -555,63 +557,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       .where((l) => l.data['status'] == 'pending' && l.data['from'] != widget.uid)
       .length;
 
-  Widget stat(String label, int value) => Expanded(
-        child: Card(
-          color: card,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              Text('$value', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-              Text(label),
-            ]),
-          ),
-        ),
-      );
-
-  Widget tile(IconData icon, String title, String subtitle, int target) => Card(
-        color: card,
-        child: ListTile(
-          contentPadding: const EdgeInsets.all(16),
-          leading: Icon(icon, color: moon, size: 34),
-          title: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-          subtitle: Text(subtitle),
-          onTap: () => setState(() => tab = target),
-        ),
-      );
-
-  Widget home() => ListView(padding: const EdgeInsets.all(16), children: [
-        Row(children: [
-          avatar(widget.profile['photo'], 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('@${widget.profile['username']}'),
-              Text('${widget.profile['name']}',
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 16),
-        Row(children: [stat('أصدقاء', accepted), stat('طلبات', requests)]),
-        const SizedBox(height: 16),
-        tile(Icons.movie_outlined, 'المشاهدة', 'مع صديق أو سهرة جماعية', 1),
-        tile(Icons.chat_bubble_outline, 'التواصل', 'دردشة ومكالمات', 2),
-      ]);
-
-  Widget account() => Screen(children: [
-        Center(child: avatar(widget.profile['photo'], 48)),
-        Text('${widget.profile['name']}\n@${widget.profile['username']}',
-            textAlign: TextAlign.center, style: const TextStyle(fontSize: 20)),
-        mainButton('تسجيل الخروج', () => auth.signOut()),
-      ]);
-
   @override
   Widget build(BuildContext context) {
     final pages = [
-      home(),
+      LibraryHome(
+          uid: widget.uid,
+          profile: widget.profile,
+          links: links,
+          onAccount: () => setState(() => tab = 3),
+          onParty: () => setState(() => tab = 1)),
       WatchTab(uid: widget.uid, myName: '${widget.profile['name']}', links: links),
-      FriendsTab(uid: widget.uid, links: links),
-      account(),
+      ChatsTab(uid: widget.uid, links: links),
+      SettingsTab(uid: widget.uid, profile: widget.profile),
     ];
     return Scaffold(
       body: SafeArea(child: pages[tab]),
@@ -628,7 +585,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   label: Text('$requests'),
                   child: const Icon(Icons.chat_bubble_outline)),
               label: 'التواصل'),
-          const NavigationDestination(icon: Icon(Icons.person_outline), label: 'حسابي'),
+          const NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
         ],
       ),
     );
@@ -685,6 +642,205 @@ class _UserTileState extends State<UserTile> {
             ),
           );
         },
+      );
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+// A message stays for one day, unless this person removed it for themselves.
+bool visibleMessage(Map<String, dynamic> m, String me) =>
+    ((m['at'] as num?) ?? 0) > DateTime.now().millisecondsSinceEpoch - dayMs &&
+    !((m['hidden'] as List?)?.contains(me) ?? false);
+
+// Erases messages older than a day from the database.
+Future<void> purgeOld(String pair) async {
+  try {
+    final old = await db
+        .collection('friends/$pair/m')
+        .where('at', isLessThan: DateTime.now().millisecondsSinceEpoch - dayMs - 60000)
+        .limit(400)
+        .get();
+    if (old.docs.isEmpty) return;
+    final batch = db.batch();
+    for (final d in old.docs) {
+      batch.delete(d.reference);
+    }
+    await batch.commit();
+  } catch (_) {}
+}
+
+Future<void> deleteConversation(BuildContext context, String pair, String me) async {
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (dialog) => SimpleDialog(title: const Text('حذف المحادثة'), children: [
+      SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialog, 'mine'), child: const Text('حذف لدي')),
+      SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialog, 'both'),
+          child: const Text('حذف لدى الطرفين (رسائلي ورسائله)')),
+      SimpleDialogOption(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+    ]),
+  );
+  if (choice == null) return;
+  try {
+    final all = await db.collection('friends/$pair/m').limit(450).get();
+    final batch = db.batch();
+    for (final d in all.docs) {
+      // Only the sender may erase a message for both sides.
+      if (choice == 'both' && d.data()['from'] == me) {
+        batch.delete(d.reference);
+      } else {
+        batch.update(d.reference, {
+          'hidden': FieldValue.arrayUnion([me])
+        });
+      }
+    }
+    await batch.commit();
+    if (context.mounted && choice == 'both') {
+      say(context, 'انحذفت رسائلك عند الطرفين، ورسائله انحذفت عندك');
+    }
+  } catch (_) {
+    if (context.mounted) say(context, 'ما انحذفت. تأكد من نشر القواعد الجديدة');
+  }
+}
+
+class ChatsTab extends StatelessWidget {
+  const ChatsTab({super.key, required this.uid, required this.links});
+  final String uid;
+  final List<Link> links;
+
+  @override
+  Widget build(BuildContext context) {
+    final friends = links.where((l) => l.data['status'] == 'accepted').toList()
+      ..sort((a, b) =>
+          ((b.data['lastAt'] as num?) ?? 0).compareTo((a.data['lastAt'] as num?) ?? 0));
+    final requests =
+        links.where((l) => l.data['status'] == 'pending' && l.data['from'] != uid).length;
+    void openFriends() => Navigator.push(
+        context, MaterialPageRoute(builder: (_) => FriendsPage(uid: uid)));
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      // In a right-to-left layout "start" is the right side.
+      floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
+      floatingActionButton: FloatingActionButton(
+          backgroundColor: moon,
+          foregroundColor: night,
+          onPressed: openFriends,
+          child: const Icon(Icons.add)),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: [
+        const Text('المحادثات', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 8),
+        if (requests > 0)
+          Card(
+            color: card,
+            child: ListTile(
+              leading: const Icon(Icons.person_add, color: moon),
+              title: Text('عندك $requests طلب صداقة'),
+              onTap: openFriends,
+            ),
+          ),
+        for (final l in friends)
+          ConversationTile(key: ValueKey(l.id), pair: l.id, me: uid, other: l.other(uid)),
+        const SizedBox(height: 16),
+        const Text('اضغط + لتبدأ محادثة. الرسائل بتنحذف بعد 24 ساعة.',
+            textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+      ]),
+    );
+  }
+}
+
+class ConversationTile extends StatefulWidget {
+  const ConversationTile(
+      {super.key, required this.pair, required this.me, required this.other});
+  final String pair, me, other;
+  @override
+  State<ConversationTile> createState() => _ConversationTileState();
+}
+
+class _ConversationTileState extends State<ConversationTile> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> last = db
+      .collection('friends/${widget.pair}/m')
+      .orderBy('at', descending: true)
+      .limit(30)
+      .snapshots();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> user =
+      db.doc('users/${widget.other}').snapshots();
+
+  @override
+  void initState() {
+    super.initState();
+    purgeOld(widget.pair);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: last,
+        builder: (context, messages) {
+          final shown = (messages.data?.docs ?? [])
+              .map((d) => d.data())
+              .where((m) => visibleMessage(m, widget.me));
+          if (shown.isEmpty) return const SizedBox.shrink();
+          final m = shown.first;
+          final preview = m['image'] != null
+              ? '📷 صورة'
+              : m['audio'] != null
+                  ? '🎙️ رسالة صوتية'
+                  : '${m['text'] ?? ''}';
+          return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: user,
+            builder: (context, snap) {
+              final data = snap.data?.data();
+              final name = '${data?['name'] ?? '...'}';
+              final at = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
+              final time = '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+              return Card(
+                color: card,
+                child: ListTile(
+                  leading: avatar(data?['photo'], 24),
+                  title: Text(isOnline(data) ? '$name 🟢' : name),
+                  subtitle: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: Text(time, style: const TextStyle(color: Colors.white54)),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => ChatPage(
+                              pair: widget.pair,
+                              me: widget.me,
+                              other: widget.other,
+                              name: name))),
+                  onLongPress: () => deleteConversation(context, widget.pair, widget.me),
+                ),
+              );
+            },
+          );
+        },
+      );
+}
+
+// Search, requests, friends and blocked people, opened from the + button.
+class FriendsPage extends StatefulWidget {
+  const FriendsPage({super.key, required this.uid});
+  final String uid;
+  @override
+  State<FriendsPage> createState() => _FriendsPageState();
+}
+
+class _FriendsPageState extends State<FriendsPage> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> friends =
+      db.collection('friends').where('users', arrayContains: widget.uid).snapshots();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(backgroundColor: night, title: const Text('أصدقائي')),
+        body: SafeArea(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: friends,
+            builder: (context, snap) => FriendsTab(
+                uid: widget.uid,
+                links: (snap.data?.docs ?? []).map((d) => Link(d.id, d.data())).toList()),
+          ),
+        ),
       );
 }
 
@@ -837,6 +993,77 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     openChat = widget.pair;
+    purgeOld(widget.pair);
+  }
+
+  Future<void> edit(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    var typed = '${doc.data()['text']}';
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('تعديل الرسالة'),
+        content: TextFormField(
+            initialValue: typed,
+            autofocus: true,
+            maxLength: 1000,
+            onChanged: (v) => typed = v),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, typed.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (value == null || value.isEmpty) return;
+    try {
+      await doc.reference.update({'text': value, 'edited': true});
+    } catch (_) {
+      if (mounted) say(context, 'ما زبط التعديل');
+    }
+  }
+
+  Future<void> options(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    final m = doc.data();
+    final mine = m['from'] == widget.me;
+    final plain = m['image'] == null && m['audio'] == null && m['invite'] == null;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (mine && plain)
+            ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('تعديل'),
+                onTap: () => Navigator.pop(sheet, 'edit')),
+          ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('حذف لدي'),
+              onTap: () => Navigator.pop(sheet, 'mine')),
+          if (mine)
+            ListTile(
+                leading: const Icon(Icons.delete_forever, color: Colors.redAccent),
+                title: const Text('حذف لدى الطرفين'),
+                onTap: () => Navigator.pop(sheet, 'both')),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'edit') {
+      await edit(doc);
+      return;
+    }
+    try {
+      if (choice == 'both') {
+        await doc.reference.delete();
+      } else {
+        await doc.reference.update({
+          'hidden': FieldValue.arrayUnion([widget.me])
+        });
+      }
+    } catch (_) {
+      if (mounted) say(context, 'ما انحذفت. تأكد من نشر القواعد الجديدة');
+    }
   }
 
   @override
@@ -913,7 +1140,8 @@ class _ChatPageState extends State<ChatPage> {
     } else if (m['audio'] != null) {
       body = Text('🎙️ رسالة صوتية (قريباً بالتطبيق)', style: TextStyle(color: color));
     } else {
-      body = Text('${m['text'] ?? ''}', style: TextStyle(color: color, fontSize: 16));
+      body = Text('${m['text'] ?? ''}${m['edited'] == true ? '  (معدلة)' : ''}',
+          style: TextStyle(color: color, fontSize: 16));
     }
     return Align(
       alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
@@ -933,7 +1161,11 @@ class _ChatPageState extends State<ChatPage> {
     return Scaffold(
       appBar: AppBar(backgroundColor: card, title: Text(widget.name), actions: [
         IconButton(icon: const Icon(Icons.block), onPressed: () => remove(block: true)),
-        IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => remove(block: false)),
+        IconButton(
+            icon: const Icon(Icons.delete_sweep_outlined),
+            onPressed: () => deleteConversation(context, widget.pair, widget.me)),
+        IconButton(
+            icon: const Icon(Icons.person_remove_outlined), onPressed: () => remove(block: false)),
       ]),
       body: SafeArea(
         child: Column(children: [
@@ -941,12 +1173,15 @@ class _ChatPageState extends State<ChatPage> {
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: messages,
               builder: (context, snap) {
-                final docs = snap.data?.docs ?? [];
+                final docs = (snap.data?.docs ?? [])
+                    .where((d) => visibleMessage(d.data(), widget.me))
+                    .toList();
                 return ListView.builder(
                   reverse: true,
                   padding: const EdgeInsets.all(12),
                   itemCount: docs.length,
-                  itemBuilder: (context, i) => bubble(docs[i].data()),
+                  itemBuilder: (context, i) => GestureDetector(
+                      onLongPress: () => options(docs[i]), child: bubble(docs[i].data())),
                 );
               },
             ),
@@ -971,4 +1206,250 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
+}
+
+// Videos and pictures the app copied for itself. The person's own files are elsewhere.
+List<File> cachedFiles() {
+  final base = Directory.systemTemp.parent.path;
+  final media = RegExp(r'\.(mp4|mov|mkv|webm|3gp|avi|jpg|jpeg|png|webp|part)$', caseSensitive: false);
+  final found = <File>[];
+  for (final name in ['cache', 'code_cache']) {
+    try {
+      found.addAll(Directory('$base/$name')
+          .listSync(recursive: true, followLinks: false)
+          .whereType<File>()
+          .where((f) => media.hasMatch(f.path)));
+    } catch (_) {}
+  }
+  return found;
+}
+
+class SettingsTab extends StatefulWidget {
+  const SettingsTab({super.key, required this.uid, required this.profile});
+  final String uid;
+  final Map<String, dynamic> profile;
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  int size = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    measure();
+  }
+
+  void measure() {
+    var total = 0;
+    for (final f in cachedFiles()) {
+      try {
+        total += f.lengthSync();
+      } catch (_) {}
+    }
+    setState(() => size = total);
+  }
+
+  Future<void> clearCache() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف الكاش؟'),
+        content: const Text('بتنمسح النسخ المؤقتة والأفلام يلي نزّلها التطبيق. فيديوهاتك ما بتنمسح.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('لا')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('احذف')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    for (final f in cachedFiles()) {
+      try {
+        f.deleteSync();
+      } catch (_) {}
+    }
+    measure();
+    say(context, 'انمسح الكاش');
+  }
+
+  void open(Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+
+  Widget item(IconData icon, String title, VoidCallback onTap) => ListTile(
+        leading: Icon(icon, color: moon),
+        title: Text(title),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      );
+
+  Widget group(List<Widget> items) => Card(
+        color: card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        child: Column(children: items),
+      );
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('الإعدادات', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 16),
+        Center(child: avatar(widget.profile['photo'], 48)),
+        const SizedBox(height: 8),
+        Text('${widget.profile['name']}\n@${widget.profile['username']}',
+            textAlign: TextAlign.center, style: const TextStyle(fontSize: 19)),
+        const SizedBox(height: 16),
+        group([
+          item(Icons.person_outline, 'إدارة الملف الشخصي',
+              () => open(EditProfilePage(uid: widget.uid, profile: widget.profile))),
+          item(Icons.lock_outline, 'تغيير كلمة المرور', () => open(const PasswordPage())),
+        ]),
+        const SizedBox(height: 12),
+        group([
+          item(Icons.delete_outline,
+              'حذف الكاش (${(size / (1024 * 1024)).toStringAsFixed(1)} MB)', clearCache),
+          item(Icons.logout, 'تسجيل الخروج', () => auth.signOut()),
+        ]),
+      ]);
+}
+
+class EditProfilePage extends StatefulWidget {
+  const EditProfilePage({super.key, required this.uid, required this.profile});
+  final String uid;
+  final Map<String, dynamic> profile;
+  @override
+  State<EditProfilePage> createState() => _EditProfilePageState();
+}
+
+class _EditProfilePageState extends State<EditProfilePage> {
+  late final name = TextEditingController(text: '${widget.profile['name']}');
+  late final username = TextEditingController(text: '${widget.profile['username']}');
+  late String current = '${widget.profile['username']}';
+  late String photo = '${widget.profile['photo'] ?? ''}';
+  String? error;
+  bool busy = false;
+
+  Future<void> save() async {
+    final user = username.text.trim().toLowerCase();
+    if (name.text.trim().isEmpty || !usernameRule.hasMatch(user)) {
+      setState(() => error = 'اكتب اسمك، واسم مستخدم 3 أحرف على الأقل (إنكليزي وأرقام و _)');
+      return;
+    }
+    setState(() {
+      error = null;
+      busy = true;
+    });
+    try {
+      final batch = db.batch();
+      if (user != current) {
+        final taken = await db.doc('usernames/$user').get();
+        if (taken.exists && taken.data()!['uid'] != widget.uid) {
+          if (mounted) {
+            setState(() {
+              error = 'اسم المستخدم محجوز';
+              busy = false;
+            });
+          }
+          return;
+        }
+        if (!taken.exists) batch.set(db.doc('usernames/$user'), {'uid': widget.uid});
+        batch.delete(db.doc('usernames/$current'));
+      }
+      batch.update(db.doc('users/${widget.uid}'),
+          {'name': name.text.trim(), 'username': user, 'photo': photo});
+      await batch.commit();
+      current = user;
+      if (!mounted) return;
+      say(context, 'انحفظت التغييرات');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = 'ما انحفظ، تأكد من الإنترنت';
+          busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Screen(title: 'الملف الشخصي', children: [
+        Center(child: avatar(photo, 56)),
+        TextButton.icon(
+          onPressed: () async {
+            final picked = await pickPhoto();
+            if (picked != null && mounted) setState(() => photo = picked);
+          },
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: const Text('تغيير الصورة'),
+        ),
+        field(name, 'الاسم الشخصي'),
+        field(username, 'اسم المستخدم'),
+        if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+        mainButton('حفظ', busy ? null : save),
+      ]);
+}
+
+class PasswordPage extends StatefulWidget {
+  const PasswordPage({super.key});
+  @override
+  State<PasswordPage> createState() => _PasswordPageState();
+}
+
+class _PasswordPageState extends State<PasswordPage> {
+  final old = TextEditingController();
+  final next = TextEditingController();
+  final again = TextEditingController();
+  String? oldError, nextError, againError, message;
+  bool busy = false;
+
+  Future<void> change() async {
+    setState(() {
+      oldError = old.text.isEmpty ? 'يرجى إدخال كلمة المرور القديمة' : null;
+      nextError = next.text.length < 6 ? 'كلمة المرور لازم 6 أحرف على الأقل' : null;
+      againError = next.text != again.text ? 'كلمتا المرور غير متطابقتين' : null;
+      message = null;
+    });
+    if (oldError != null || nextError != null || againError != null) return;
+    setState(() => busy = true);
+    try {
+      final user = auth.currentUser!;
+      await user.reauthenticateWithCredential(
+          EmailAuthProvider.credential(email: user.email!, password: old.text));
+      await user.updatePassword(next.text);
+      if (!mounted) return;
+      say(context, 'تغيرت كلمة المرور');
+      Navigator.pop(context);
+      return;
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        setState(() => oldError = 'كلمة المرور القديمة غلط');
+      } else {
+        setState(() => message = authMessage(e));
+      }
+    } catch (e) {
+      if (mounted) setState(() => message = authMessage(e));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> forgot() async {
+    var result = 'بعتنالك رابط على إيميلك. شوف مجلد Spam كمان.';
+    try {
+      await auth.sendPasswordResetEmail(email: auth.currentUser!.email!);
+    } catch (e) {
+      result = authMessage(e);
+    }
+    if (mounted) setState(() => message = result);
+  }
+
+  @override
+  Widget build(BuildContext context) => Screen(title: 'تغيير كلمة المرور', children: [
+        field(old, 'كلمة المرور القديمة', error: oldError, secret: true),
+        field(next, 'كلمة المرور الجديدة', error: nextError, secret: true),
+        field(again, 'تأكيد كلمة المرور الجديدة', error: againError, secret: true),
+        if (message != null) Text(message!, textAlign: TextAlign.center),
+        mainButton('تغيير', busy ? null : change),
+        TextButton(onPressed: forgot, child: const Text('نسيت كلمة المرور؟ ابعتلي رابط')),
+      ]);
 }
