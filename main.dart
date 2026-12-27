@@ -1384,6 +1384,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
         field(name, 'الاسم الشخصي'),
         field(username, 'اسم المستخدم'),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            const Icon(Icons.email_outlined, size: 18, color: Colors.white54),
+            const SizedBox(width: 8),
+            Text('${auth.currentUser?.email ?? ''}',
+                style: const TextStyle(color: Colors.white54)),
+          ]),
+        ),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
         mainButton('حفظ', busy ? null : save),
       ]);
