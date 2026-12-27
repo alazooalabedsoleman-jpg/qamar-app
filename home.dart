@@ -244,10 +244,13 @@ class _LibraryHomeState extends State<LibraryHome> {
   Widget banner() => Material(
         color: panel,
         borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: BorderRadius.circular(22),
           onTap: widget.onParty,
-          child: Padding(
+          child: Stack(children: [
+            const Positioned.fill(child: Stars()),
+            Padding(
             padding: const EdgeInsets.all(20),
             child: Row(children: [
               Expanded(
@@ -255,14 +258,15 @@ class _LibraryHomeState extends State<LibraryHome> {
                   Text(t('سهرة مع أصحابك', 'Watch with friends'),
                       style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: moon)),
                   const SizedBox(height: 6),
-                  const Text('احضروا سوا من موبايلك أو من رابط'),
+                  Text(t('احضروا سوا من موبايلك أو من رابط', 'Gather together from your phone or a link')),
                   const SizedBox(height: 10),
-                  const Text('ابدأ سهرة ←', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text('${t('ابدأ سهرة', 'Start a party')} ←', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ]),
               ),
               const Icon(Icons.nightlight_round, size: 64, color: moon),
             ]),
-          ),
+            ),
+          ]),
         ),
       );
 
@@ -297,7 +301,7 @@ class _LibraryHomeState extends State<LibraryHome> {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 8),
                     child: ChoiceChip(
-                      label: Text(a.isAll ? 'الكل' : a.name),
+                      label: Text(a.isAll ? t('الكل', 'All') : a.name),
                       selected: a.id == album?.id,
                       onSelected: (_) => choose(a),
                     ),
@@ -322,16 +326,16 @@ class _LibraryHomeState extends State<LibraryHome> {
       else if (!allowed)
         SliverToBoxAdapter(
           child: Column(children: [
-            const Text('اسمح للتطبيق يشوف الفيديوهات مشان تطلع هون'),
+            Text(t('اسمح للتطبيق يشوف الفيديوهات مشان تطلع هون', 'Allow the app to see videos so they show up here')),
             TextButton(
                 onPressed: () async {
                   await PhotoManager.openSetting();
                 },
-                child: const Text('افتح الإعدادات')),
+                child: Text(t('افتح الإعدادات', 'Open settings'))),
           ]),
         )
       else if (shown.isEmpty)
-        const SliverToBoxAdapter(child: Center(child: Text('ما في فيديوهات هون')))
+        SliverToBoxAdapter(child: Center(child: Text(t('ما في فيديوهات هون', 'No videos here'))))
       else
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -460,7 +464,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
       appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title)),
       body: SafeArea(
         child: failed
-            ? const Center(child: Text('ما قدرنا نشغّل هالفيديو'))
+            ? Center(child: Text(t('ما قدرنا نشغّل هالفيديو', "Couldn't play this video")))
             : !value.isInitialized
                 ? const Center(child: CircularProgressIndicator())
                 : Column(children: [
