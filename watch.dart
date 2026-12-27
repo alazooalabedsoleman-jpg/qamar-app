@@ -11,6 +11,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'main.dart';
 
 const chunkSize = 128 * 1024;
@@ -26,6 +28,25 @@ const rtcConfig = <String, dynamic>{
 };
 
 int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+// Turns a sharing link into one the video player can read.
+String directLink(String link) {
+  final uri = Uri.parse(link);
+  if (uri.host.endsWith('dropbox.com')) {
+    final query = Map<String, String>.from(uri.queryParameters)
+      ..remove('dl')
+      ..['raw'] = '1';
+    return uri.replace(queryParameters: query).toString();
+  }
+  if (uri.host == 'drive.google.com') {
+    final id = RegExp(r'/file/d/([^/]+)').firstMatch(uri.path)?.group(1) ??
+        uri.queryParameters['id'];
+    if (id != null) {
+      return 'https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t';
+    }
+  }
+  return link;
+}
 
 Future<RTCSessionDescription> gathered(
     RTCPeerConnection pc, RTCSessionDescription description) async {
@@ -208,17 +229,211 @@ class FilmReceiver {
   }
 }
 
+// One face for the two kinds of player: a film file and YouTube.
+abstract class Player {
+  Duration get position;
+  Duration get duration;
+  bool get isPlaying;
+  bool get isBuffering;
+  double get aspect;
+  Widget view();
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seekTo(Duration to);
+  Future<void> dispose();
+}
+
+class FilePlayer extends Player {
+  FilePlayer(this.c);
+  final VideoPlayerController c;
+  @override
+  Duration get position => c.value.position;
+  @override
+  Duration get duration => c.value.duration;
+  @override
+  bool get isPlaying => c.value.isPlaying;
+  @override
+  bool get isBuffering => c.value.isBuffering;
+  @override
+  double get aspect => c.value.aspectRatio;
+  @override
+  Widget view() => VideoPlayer(c);
+  @override
+  Future<void> play() => c.play();
+  @override
+  Future<void> pause() => c.pause();
+  @override
+  Future<void> seekTo(Duration to) => c.seekTo(to);
+  @override
+  Future<void> dispose() => c.dispose();
+}
+
+class TubePlayer extends Player {
+  TubePlayer(this.id, this.changed);
+  final String id;
+  final VoidCallback changed;
+  final ready = Completer<void>();
+  late final WebViewController web;
+  @override
+  Duration position = Duration.zero;
+  @override
+  Duration duration = Duration.zero;
+  @override
+  bool isPlaying = false;
+  @override
+  bool isBuffering = false;
+  @override
+  double get aspect => 16 / 9;
+
+  static const origin = 'https://alazooalabedsoleman-jpg.github.io';
+
+  Future<void> initialize() async {
+    web = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel('app', onMessageReceived: (message) {
+        final m = jsonDecode(message.message) as Map<String, dynamic>;
+        if (m['ready'] != null && !ready.isCompleted) ready.complete();
+        if (m['error'] != null && !ready.isCompleted) ready.completeError('youtube');
+        if (m['t'] != null) {
+          position = Duration(milliseconds: ((m['t'] as num) * 1000).round());
+          duration = Duration(milliseconds: (((m['d'] ?? 0) as num) * 1000).round());
+          isPlaying = m['s'] == 1 || m['s'] == 3;
+          isBuffering = m['s'] == 3;
+          changed();
+        }
+      });
+    final platform = web.platform;
+    if (platform is AndroidWebViewController) {
+      await platform.setMediaPlaybackRequiresUserGesture(false);
+    }
+    await web.loadHtmlString('''
+<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body,#p{margin:0;width:100%;height:100%;background:#000}</style></head>
+<body><div id="p"></div>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+var player;
+function send(x){app.postMessage(JSON.stringify(x));}
+function onYouTubeIframeAPIReady(){
+  player = new YT.Player('p', {width:'100%', height:'100%', videoId:'$id',
+    playerVars:{playsinline:1, controls:0, rel:0, fs:0, origin:'$origin'},
+    events:{
+      onReady:function(){
+        send({ready:1});
+        setInterval(function(){
+          send({t:player.getCurrentTime(), d:player.getDuration(), s:player.getPlayerState()});
+        }, 500);
+      },
+      onError:function(e){send({error:e.data});}
+    }});
+}
+</script></body></html>
+''', baseUrl: '$origin/');
+    await ready.future.timeout(const Duration(seconds: 45));
+  }
+
+  @override
+  Widget view() => WebViewWidget(controller: web);
+  @override
+  Future<void> play() {
+    isPlaying = true;
+    return web.runJavaScript('player.playVideo()');
+  }
+
+  @override
+  Future<void> pause() {
+    isPlaying = false;
+    return web.runJavaScript('player.pauseVideo()');
+  }
+
+  @override
+  Future<void> seekTo(Duration to) {
+    position = to;
+    return web.runJavaScript('player.seekTo(${to.inMilliseconds / 1000}, true)');
+  }
+
+  @override
+  Future<void> dispose() async {
+    try {
+      await web.loadHtmlString('');
+    } catch (_) {}
+  }
+}
+
+String? youtubeId(String link) =>
+    RegExp(r'(?:youtu\.be/|[?&]v=|shorts/|live/|embed/)([A-Za-z0-9_-]{11})')
+        .firstMatch(link)
+        ?.group(1);
+
 class WatchTab extends StatelessWidget {
-  const WatchTab({super.key, required this.uid, required this.links});
-  final String uid;
+  const WatchTab({super.key, required this.uid, required this.myName, required this.links});
+  final String uid, myName;
   final List<Link> links;
+
+  void open(BuildContext context, String id, String name, bool code) => Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) =>
+              WatchPage(pair: id, me: uid, name: name, myName: myName, code: code)));
+
+  Future<void> createRoom(BuildContext context) async {
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final random = Random.secure();
+    final code = List.generate(6, (_) => letters[random.nextInt(letters.length)]).join();
+    try {
+      await db.doc('codes/$code').set({'owner': uid});
+      if (context.mounted) open(context, code, code, true);
+    } catch (_) {
+      if (context.mounted) say(context, 'ما زبط. تأكد من نشر القواعد الجديدة');
+    }
+  }
+
+  Future<void> joinRoom(BuildContext context) async {
+    var typed = '';
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('رمز الدعوة'),
+        content: TextField(
+          textDirection: TextDirection.ltr,
+          textCapitalization: TextCapitalization.characters,
+          maxLength: 6,
+          onChanged: (value) => typed = value,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, typed.trim().toUpperCase()),
+              child: const Text('دخول')),
+        ],
+      ),
+    );
+    if (code == null || !context.mounted) return;
+    if (!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) {
+      say(context, 'الرمز 6 أحرف وأرقام');
+      return;
+    }
+    try {
+      final room = await db.doc('codes/$code').get();
+      if (!context.mounted) return;
+      room.exists ? open(context, code, code, true) : say(context, 'ما في غرفة بهالرمز');
+    } catch (_) {
+      if (context.mounted) say(context, 'ما زبط الدخول');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final friends = links.where((l) => l.data['status'] == 'accepted').toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('مع مين بدك تحضر؟',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: moon)),
+      mainButton('➕ غرفة جديدة برمز دعوة', () => createRoom(context)),
+      const SizedBox(height: 8),
+      OutlinedButton(
+          onPressed: () => joinRoom(context), child: const Text('🔑 دخول برمز دعوة')),
+      const SizedBox(height: 20),
+      const Text('أو احضر مع صديق',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: moon)),
       const SizedBox(height: 8),
       if (friends.isEmpty) const Text('ضيف صديق من تبويب التواصل أول'),
       for (final l in friends)
@@ -226,24 +441,33 @@ class WatchTab extends StatelessWidget {
           key: ValueKey(l.id),
           uid: l.other(uid),
           actions: const [Icon(Icons.play_circle_outline, color: moon, size: 32)],
-          onTap: (name) => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => WatchPage(pair: l.id, me: uid, name: name))),
+          onTap: (name) => open(context, l.id, name, false),
         ),
     ]);
   }
 }
 
 class WatchPage extends StatefulWidget {
-  const WatchPage({super.key, required this.pair, required this.me, required this.name});
-  final String pair, me, name;
+  const WatchPage(
+      {super.key,
+      required this.pair,
+      required this.me,
+      required this.name,
+      required this.myName,
+      required this.code});
+  final String pair, me, name, myName;
+  final bool code;
   @override
   State<WatchPage> createState() => _WatchPageState();
 }
 
 class _WatchPageState extends State<WatchPage> {
-  late final DocumentReference<Map<String, dynamic>> room = db.doc('watch/${widget.pair}');
+  late final DocumentReference<Map<String, dynamic>> room = 
+      db.doc('${widget.code ? 'codes' : 'watch'}/${widget.pair}');
+  late final String chatPath =
+      widget.code ? 'codes/${widget.pair}/m' : 'friends/${widget.pair}/m';
   late final Stream<QuerySnapshot<Map<String, dynamic>>> messages = db
-      .collection('friends/${widget.pair}/m')
+      .collection(chatPath)
       .orderBy('at', descending: true)
       .limit(30)
       .snapshots();
@@ -251,7 +475,7 @@ class _WatchPageState extends State<WatchPage> {
   StreamSubscription? sub;
   Timer? beat;
   Map<String, dynamic>? data;
-  VideoPlayerController? video;
+  Player? video;
   FilmSender? sender;
   FilmReceiver? receiver;
   int? session;
@@ -262,8 +486,11 @@ class _WatchPageState extends State<WatchPage> {
   double? progress;
   bool busy = false;
   bool full = false;
+  bool downloading = false;
+  double? downloaded;
 
   bool get isHost => data?['host'] == widget.me;
+  bool get canChoose => !widget.code || data?['owner'] == widget.me;
 
   @override
   void initState() {
@@ -274,7 +501,7 @@ class _WatchPageState extends State<WatchPage> {
       if (mounted) setState(() => status = 'ما في صلاحية. تأكد من نشر القواعد الجديدة');
     });
     beat = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (isHost && video?.value.isPlaying == true) publish();
+      if (isHost && video?.isPlaying == true) publish();
     });
   }
 
@@ -293,11 +520,102 @@ class _WatchPageState extends State<WatchPage> {
     super.dispose();
   }
 
+  String copyPath(Object? id) => '${Directory.systemTemp.path}/film_${widget.pair}_$id.mp4';
+
+  // Removes downloaded copies of earlier films.
+  void cleanCopies() {
+    try {
+      for (final f in Directory.systemTemp.listSync()) {
+        final name = f.uri.pathSegments.last;
+        if (f is File && name.startsWith('film_${widget.pair}_')) f.deleteSync();
+      }
+    } catch (_) {}
+  }
+
+  bool get canDownload {
+    final d = data;
+    if (d == null || (d['mode'] != 'upload' && d['mode'] != 'link')) return false;
+    if ('${d['url']}'.contains('.m3u8')) return false;
+    return !File(copyPath(d['session'])).existsSync();
+  }
+
+  Future<void> download() async {
+    final d = data!;
+    final target = copyPath(d['session']);
+    final part = File('$target.part');
+    final client = HttpClient();
+    IOSink? sink;
+    setState(() {
+      downloading = true;
+      downloaded = null;
+    });
+    try {
+      final request = await client.getUrl(Uri.parse(d['url'] as String));
+      final response = await request.close();
+      if (response.statusCode != 200 || response.headers.contentType?.mimeType == 'text/html') {
+        throw const HttpException('not a video');
+      }
+      final total = response.contentLength;
+      var got = 0;
+      var shown = 0;
+      sink = part.openWrite();
+      await for (final bytes in response.timeout(const Duration(seconds: 60))) {
+        if (!mounted || data?['session'] != d['session']) throw const HttpException('stopped');
+        sink.add(bytes);
+        await sink.flush();
+        got += bytes.length;
+        if (total > 0 && got * 100 ~/ total != shown) {
+          shown = got * 100 ~/ total;
+          setState(() => downloaded = got / total);
+        }
+      }
+      await sink.close();
+      sink = null;
+      if (total > 0 && got != total) throw const HttpException('incomplete');
+      await part.rename(target);
+      if (!mounted) return;
+      say(context, 'نزل الفيلم، صار فيكم تحضروه بدون تقطيع');
+      final stopped = stopPlayer();
+      session = d['session'] as int?;
+      await stopped;
+      await startPlayer(data ?? d);
+    } catch (_) {
+      if (mounted) say(context, 'ما زبط التنزيل، جرّب مرة تانية');
+    } finally {
+      client.close(force: true);
+      try {
+        await sink?.close();
+        if (await part.exists()) await part.delete();
+      } catch (_) {}
+      if (mounted) setState(() => downloading = false);
+    }
+  }
+
+  Widget downloadBar() {
+    if (downloading) {
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(children: [
+          LinearProgressIndicator(value: downloaded),
+          Text(downloaded == null
+              ? 'عم ينزل... خليك بالصفحة'
+              : 'عم ينزل ${(downloaded! * 100).round()}% ، خليك بالصفحة'),
+        ]),
+      );
+    }
+    if (!canDownload) return const SizedBox.shrink();
+    return TextButton.icon(
+        onPressed: download,
+        icon: const Icon(Icons.download),
+        label: const Text('تنزيل قبل المشاهدة (بدون تقطيع)'));
+  }
+
   Future<void> changed(DocumentSnapshot<Map<String, dynamic>> snap) async {
     if (!mounted) return;
     final d = snap.data();
     setState(() => data = d);
-    if (d == null) {
+    if (d == null || d['mode'] == null) {
+      cleanCopies();
       await stopPlayer();
       return;
     }
@@ -346,47 +664,70 @@ class _WatchPageState extends State<WatchPage> {
 
   Future<void> startPlayer(Map<String, dynamic> d) async {
     final mine = session;
+    void refresh() {
+      if (mounted) setState(() {});
+    }
+
     try {
-      VideoPlayerController controller;
-      if (d['mode'] == 'upload') {
-        controller = VideoPlayerController.networkUrl(Uri.parse(d['url'] as String));
-      } else if (d['host'] == widget.me) {
-        final path = localFilms[widget.pair];
-        if (path == null || !File(path).existsSync()) {
-          setState(() => status = 'اختار الفيلم من جديد');
+      Player player;
+      if (d['mode'] == 'youtube') {
+        final tube = TubePlayer(d['video'] as String, refresh);
+        player = tube;
+        setState(() {
+          status = 'عم يحمّل يوتيوب...';
+        });
+        // The web view has to be on screen for YouTube to start.
+        final starting = tube.initialize();
+        setState(() => video = tube);
+        await starting;
+        if (!mounted || mine != session) return;
+      } else {
+        VideoPlayerController controller;
+        final copy = File(copyPath(d['session']));
+        if ((d['mode'] == 'upload' || d['mode'] == 'link') && copy.existsSync()) {
+          controller = VideoPlayerController.file(copy);
+        } else if (d['mode'] == 'upload' || d['mode'] == 'link') {
+          controller = VideoPlayerController.networkUrl(Uri.parse(d['url'] as String));
+        } else if (d['host'] == widget.me) {
+          final path = localFilms[widget.pair];
+          if (path == null || !File(path).existsSync()) {
+            setState(() => status = 'اختار الفيلم من جديد');
+            return;
+          }
+          sender = FilmSender(File(path));
+          controller = VideoPlayerController.file(File(path));
+        } else {
+          setState(() => status = 'عم نتصل بموبايل صاحب الفيلم... لازم يكون فاتح الصفحة');
+          final r = FilmReceiver(d['size'] as int);
+          receiver = r;
+          final sdp = await r.offer();
+          conn = nowMs();
+          await room.update({'offer': sdp, 'conn': conn, 'answer': null});
+          final uri = await r.start();
+          if (!mounted || mine != session) return;
+          controller = VideoPlayerController.networkUrl(uri);
+        }
+        setState(() => status = 'عم يحمّل الفيلم...');
+        await controller.initialize();
+        if (!mounted || mine != session) {
+          await controller.dispose();
           return;
         }
-        sender = FilmSender(File(path));
-        controller = VideoPlayerController.file(File(path));
-      } else {
-        setState(() => status = 'عم نتصل بموبايل ${widget.name}... لازم يكون فاتح الصفحة');
-        final r = FilmReceiver(d['size'] as int);
-        receiver = r;
-        final sdp = await r.offer();
-        conn = nowMs();
-        await room.update({'offer': sdp, 'conn': conn, 'answer': null});
-        final uri = await r.start();
-        if (!mounted || mine != session) return;
-        controller = VideoPlayerController.networkUrl(uri);
+        controller.addListener(refresh);
+        player = FilePlayer(controller);
       }
-      setState(() => status = 'عم يحمّل الفيلم...');
-      await controller.initialize();
-      if (!mounted || mine != session) {
-        await controller.dispose();
-        return;
-      }
-      controller.addListener(() {
-        if (mounted) setState(() {});
-      });
       setState(() {
-        video = controller;
+        video = player;
         status = '';
       });
       lastSeq = 0;
       apply();
     } catch (_) {
       if (mounted && mine == session) {
-        setState(() => status = 'ما زبط التشغيل. تأكدوا من النت وإنو الفيلم MP4');
+        setState(() {
+          video = null;
+          status = 'ما زبط التشغيل. تأكدوا من النت ومن الرابط';
+        });
       }
     }
   }
@@ -396,15 +737,16 @@ class _WatchPageState extends State<WatchPage> {
     final d = data;
     final v = video;
     if (d == null || v == null) return;
+    if (v is TubePlayer && !v.ready.isCompleted) return;
     final seq = d['seq'] as int? ?? 0;
     final first = lastSeq == 0;
     if (seq == lastSeq || (!first && d['by'] == widget.me)) return;
     lastSeq = seq;
     final target = Duration(milliseconds: d['position'] as int? ?? 0);
     final playing = d['playing'] == true;
-    final gap = (v.value.position - target).inMilliseconds.abs();
-    final changedState = playing != v.value.isPlaying;
-    if (first || (changedState && gap > 700) || (gap > 3000 && !v.value.isBuffering)) {
+    final gap = (v.position - target).inMilliseconds.abs();
+    final changedState = playing != v.isPlaying;
+    if (first || (changedState && gap > 700) || (gap > 3000 && !v.isBuffering)) {
       v.seekTo(target);
     }
     playing ? v.play() : v.pause();
@@ -413,10 +755,11 @@ class _WatchPageState extends State<WatchPage> {
   Future<void> publish({Duration? position, bool? playing}) async {
     final v = video;
     if (v == null) return;
+    if (v is TubePlayer && !v.ready.isCompleted) return;
     try {
       await room.update({
-        'position': (position ?? v.value.position).inMilliseconds,
-        'playing': playing ?? v.value.isPlaying,
+        'position': (position ?? v.position).inMilliseconds,
+        'playing': playing ?? v.isPlaying,
         'by': widget.me,
         'seq': nowMs(),
       });
@@ -425,15 +768,15 @@ class _WatchPageState extends State<WatchPage> {
 
   void toggle() {
     final v = video!;
-    final play = !v.value.isPlaying;
+    final play = !v.isPlaying;
     play ? v.play() : v.pause();
     publish(playing: play);
   }
 
   void seek(Duration to) {
     final v = video!;
-    final length = v.value.duration;
-    final target = to < Duration.zero ? Duration.zero : (to > length ? length : to);
+    final length = v.duration;
+    final target = to < Duration.zero ? Duration.zero : (length > Duration.zero && to > length ? length : to);
     v.seekTo(target);
     publish(position: target);
   }
@@ -455,6 +798,7 @@ class _WatchPageState extends State<WatchPage> {
 
   Future<void> create(Map<String, dynamic> content) async {
     await room.set({
+      if (widget.code) 'owner': widget.me,
       'host': widget.me,
       'playing': false,
       'position': 0,
@@ -463,6 +807,7 @@ class _WatchPageState extends State<WatchPage> {
       'session': nowMs(),
       ...content,
     });
+    if (widget.code) return;
     final now = nowMs();
     await db
         .collection('friends/${widget.pair}/m')
@@ -522,6 +867,91 @@ class _WatchPageState extends State<WatchPage> {
     }
   }
 
+  Future<void> linkFilm(String source) async {
+    const hints = {
+      'bunny': 'رابط HLS (آخره playlist.m3u8)',
+      'dropbox': 'رابط مشاركة Dropbox',
+      'drive': 'رابط مشاركة Google Drive',
+      'youtube': 'رابط يوتيوب',
+    };
+    var typed = '';
+    final link = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(hints[source]!),
+        content: TextField(
+          keyboardType: TextInputType.url,
+          textDirection: TextDirection.ltr,
+          onChanged: (value) => typed = value,
+          decoration: const InputDecoration(hintText: 'https://'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('إلغاء')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, typed.trim()), child: const Text('تشغيل')),
+        ],
+      ),
+    );
+    if (link == null || !mounted) return;
+    final uri = Uri.tryParse(link);
+    final host = uri?.host ?? '';
+    final ok = uri != null &&
+        uri.scheme == 'https' &&
+        switch (source) {
+          'bunny' => uri.path.endsWith('.m3u8'),
+          'dropbox' => host.endsWith('dropbox.com'),
+          'drive' => host == 'drive.google.com',
+          _ => youtubeId(link) != null,
+        };
+    if (!ok) {
+      say(context, 'الرابط مو مناسب: ${hints[source]}');
+      return;
+    }
+    try {
+      await removeUpload();
+      await create(source == 'youtube'
+          ? {'mode': 'youtube', 'video': youtubeId(link)}
+          : {'mode': 'link', 'url': directLink(link)});
+    } catch (_) {
+      if (mounted) say(context, 'ما زبطت العملية');
+    }
+  }
+
+  Future<void> chooseSource() async {
+    const sources = [
+      ('stream', '📱', 'بث من موبايلي'),
+      ('upload', '☁️', 'رفع فيلم'),
+      ('bunny', '🐰', 'Bunny'),
+      ('dropbox', '📦', 'Dropbox'),
+      ('drive', '📁', 'Google Drive'),
+      ('youtube', '▶️', 'YouTube'),
+    ];
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(children: [
+            for (final s in sources)
+              ListTile(
+                leading: Text(s.$2, style: const TextStyle(fontSize: 24)),
+                title: Text(s.$3),
+                onTap: () => Navigator.pop(sheet, s.$1),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    if (source == 'stream') {
+      await streamFilm();
+    } else if (source == 'upload') {
+      await uploadFilm();
+    } else {
+      await linkFilm(source);
+    }
+  }
+
   Future<void> removeUpload() async {
     final path = data?['path'];
     if (path is String && isHost) {
@@ -537,7 +967,11 @@ class _WatchPageState extends State<WatchPage> {
     try {
       await removeUpload();
       final path = localFilms.remove(widget.pair);
-      await room.delete();
+      if (widget.code) {
+        await room.set({'owner': widget.me});
+      } else {
+        await room.delete();
+      }
       if (path != null) await File(path).delete();
     } catch (_) {
       if (mounted) say(context, 'ما انحذف، جرّب مرة تانية');
@@ -558,9 +992,11 @@ class _WatchPageState extends State<WatchPage> {
     final now = nowMs();
     try {
       await db
-          .collection('friends/${widget.pair}/m')
-          .add({'from': widget.me, 'text': value.trim(), 'at': now});
-      await db.doc('friends/${widget.pair}').update({'lastBy': widget.me, 'lastAt': now});
+          .collection(chatPath)
+          .add({'from': widget.me, 'name': widget.myName, 'text': value.trim(), 'at': now});
+      if (!widget.code) {
+        await db.doc('friends/${widget.pair}').update({'lastBy': widget.me, 'lastAt': now});
+      }
     } catch (_) {
       if (mounted) say(context, 'ما انبعتت الرسالة');
     }
@@ -574,11 +1010,11 @@ class _WatchPageState extends State<WatchPage> {
 
   Widget player() {
     final v = video!;
-    final position = v.value.position;
-    final length = v.value.duration;
+    final position = v.position;
+    final length = v.duration;
     final screen = Stack(alignment: Alignment.center, children: [
-      Center(child: AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v))),
-      if (v.value.isBuffering) const CircularProgressIndicator(),
+      Center(child: AspectRatio(aspectRatio: v.aspect, child: v.view())),
+      if (v.isBuffering) const CircularProgressIndicator(),
     ]);
     final controls = Directionality(
       textDirection: TextDirection.ltr,
@@ -587,7 +1023,7 @@ class _WatchPageState extends State<WatchPage> {
             icon: const Icon(Icons.replay_10),
             onPressed: () => seek(position - const Duration(seconds: 10))),
         IconButton(
-            icon: Icon(v.value.isPlaying ? Icons.pause : Icons.play_arrow), onPressed: toggle),
+            icon: Icon(v.isPlaying ? Icons.pause : Icons.play_arrow), onPressed: toggle),
         IconButton(
             icon: const Icon(Icons.forward_10),
             onPressed: () => seek(position + const Duration(seconds: 10))),
@@ -617,12 +1053,6 @@ class _WatchPageState extends State<WatchPage> {
     ]);
   }
 
-  Widget choices() => Column(children: [
-        mainButton('📱 بث من موبايلي', busy ? null : streamFilm),
-        const SizedBox(height: 10),
-        mainButton('☁️ رفع فيلم', busy ? null : uploadFilm),
-      ]);
-
   Widget setup() => ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
         if (status.isNotEmpty) Text(status, textAlign: TextAlign.center),
         if (progress != null) ...[
@@ -631,7 +1061,11 @@ class _WatchPageState extends State<WatchPage> {
           Text('${(progress! * 100).round()}%', textAlign: TextAlign.center),
         ],
         const SizedBox(height: 8),
-        if (data == null || (isHost && sender == null && data!['mode'] == 'stream')) choices(),
+        if (canChoose &&
+            (data?['mode'] == null || (isHost && sender == null && data!['mode'] == 'stream')))
+          mainButton('🎬 اختار من وين تشاهدوا', busy ? null : chooseSource),
+        if (!canChoose && data?['mode'] == null)
+          const Text('استنى صاحب الغرفة يختار الفيلم', textAlign: TextAlign.center),
       ]);
 
   Widget chat() => Column(children: [
@@ -648,7 +1082,7 @@ class _WatchPageState extends State<WatchPage> {
                 itemCount: docs.length,
                 itemBuilder: (context, i) {
                   final m = docs[i].data();
-                  final who = m['from'] == widget.me ? 'أنا' : widget.name;
+                  final who = m['from'] == widget.me ? 'أنا' : '${m['name'] ?? widget.name}';
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Text('$who: ${m['text']}'),
@@ -690,8 +1124,15 @@ class _WatchPageState extends State<WatchPage> {
       child: Scaffold(
         appBar: full
             ? null
-            : AppBar(backgroundColor: card, title: Text('مع ${widget.name}'), actions: [
-                if (isHost)
+            : AppBar(backgroundColor: card, title: Text(widget.code ? 'غرفة ${widget.pair}' : 'مع ${widget.name}'), actions: [
+                if (widget.code)
+                  IconButton(
+                      icon: const Icon(Icons.copy),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: widget.pair));
+                        say(context, 'انتسخ الرمز، ابعته لرفقاتك');
+                      }),
+                if (isHost && data?['mode'] != null)
                   TextButton.icon(
                       onPressed: busy ? null : end,
                       icon: const Icon(Icons.delete_forever),
@@ -702,6 +1143,7 @@ class _WatchPageState extends State<WatchPage> {
               ? player()
               : Column(children: [
                   if (video != null) player() else setup(),
+                  downloadBar(),
                   Expanded(child: chat()),
                 ]),
         ),
