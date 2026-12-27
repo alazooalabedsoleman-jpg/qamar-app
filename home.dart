@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -123,7 +124,7 @@ class _LibraryHomeState extends State<LibraryHome> {
   Future<void> watchWith(AssetEntity video) async {
     final friends = widget.links.where((l) => l.data['status'] == 'accepted').toList();
     if (friends.isEmpty) {
-      say(context, 'ضيف صديق من تبويب التواصل أول');
+      say(context, t('ضيف صديق من تبويب التواصل أول', 'Add a friend from the Chats tab first'));
       return;
     }
     final file = await video.file;
@@ -155,6 +156,35 @@ class _LibraryHomeState extends State<LibraryHome> {
     );
   }
 
+  // Open a group room (invite code + waiting room) preset to this video.
+  Future<void> watchGroup(AssetEntity video) async {
+    final file = await video.file;
+    if (file == null || !mounted) return;
+    presetFilm = file.path;
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final random = Random(DateTime.now().millisecondsSinceEpoch);
+    final code = List.generate(6, (_) => letters[random.nextInt(letters.length)]).join();
+    try {
+      await db.doc('codes/$code').set({'owner': widget.uid});
+      if (!mounted) return;
+      await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => WatchPage(
+                  pair: code,
+                  me: widget.uid,
+                  name: code,
+                  myName: '${widget.profile['name']}',
+                  code: true,
+                  start: 'stream',
+                  links: widget.links)));
+    } catch (_) {
+      if (mounted) {
+        say(context, t('ما زبط. تأكد من نشر القواعد الجديدة', 'Something went wrong. Make sure the new rules are published'));
+      }
+    }
+  }
+
   void menu(AssetEntity video) {
     final liked = favorites.any((v) => v.id == video.id);
     showModalBottomSheet<void>(
@@ -164,21 +194,28 @@ class _LibraryHomeState extends State<LibraryHome> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
               leading: const Icon(Icons.play_arrow),
-              title: const Text('تشغيل'),
+              title: Text(t('عرض الفيديو', 'Play video')),
               onTap: () {
                 Navigator.pop(sheet);
                 play(video);
               }),
           ListTile(
-              leading: const Icon(Icons.groups_outlined),
-              title: const Text('شاهده مع صديق'),
+              leading: const Icon(Icons.person_add_alt),
+              title: Text(t('مشاهدة مع صديق', 'Watch with a friend')),
               onTap: () {
                 Navigator.pop(sheet);
                 watchWith(video);
               }),
           ListTile(
+              leading: const Icon(Icons.groups_outlined),
+              title: Text(t('عرض في غرفة جماعية', 'Open in a group room')),
+              onTap: () {
+                Navigator.pop(sheet);
+                watchGroup(video);
+              }),
+          ListTile(
               leading: Icon(liked ? Icons.favorite : Icons.favorite_border),
-              title: Text(liked ? 'شيل من المفضلة' : 'ضيف للمفضلة'),
+              title: Text(liked ? t('شيل من المفضلة', 'Remove from favorites') : t('ضيف للمفضلة', 'Add to favorites')),
               onTap: () {
                 Navigator.pop(sheet);
                 favorite(video);
@@ -305,7 +342,7 @@ class _LibraryHomeState extends State<LibraryHome> {
             itemBuilder: (context, i) => VideoCard(
                 key: ValueKey(shown[i].id),
                 video: shown[i],
-                onTap: () => play(shown[i]),
+                onTap: () => menu(shown[i]),
                 onMenu: () => menu(shown[i])),
           ),
         ),
