@@ -129,8 +129,8 @@ class _AccountState extends State<Account> {
       builder: (context, doc) {
         if (doc.hasError) {
           return Screen(children: [
-            const Text(t('تعذر تحميل الحساب، تأكد من الإنترنت', 'Could not load the account, check your internet'), textAlign: TextAlign.center),
-            TextButton(onPressed: () => auth.signOut(), child: const Text(t('خروج', 'Sign out'))),
+            Text(t('تعذر تحميل الحساب، تأكد من الإنترنت', 'Could not load the account, check your internet'), textAlign: TextAlign.center),
+            TextButton(onPressed: () => auth.signOut(), child: Text(t('خروج', 'Sign out'))),
           ]);
         }
         if (!doc.hasData) return const Loading();
@@ -177,10 +177,10 @@ class Screen extends StatelessWidget {
 class Logo extends StatelessWidget {
   const Logo({super.key});
   @override
-  Widget build(BuildContext context) => const Column(children: [
+  Widget build(BuildContext context) => Column(children: [
         Icon(Icons.nightlight_round, size: 90, color: moon),
         SizedBox(height: 8),
-        Text('شاهد مع قمر',
+        Text(t('شاهد مع قمر', 'Watch with Qamar'),
             style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: moon)),
       ]);
 }
@@ -219,7 +219,7 @@ String authMessage(Object e) {
         return t('الإيميل أو كلمة المرور غير صحيحة', 'The email or password is incorrect');
     }
   }
-  return 'صار خطأ: $e';
+  return t('صار خطأ: $e', 'An error occurred: $e');
 }
 
 class LoginPage extends StatefulWidget {
@@ -261,8 +261,8 @@ class _LoginPageState extends State<LoginPage> {
         if (error != null)
           Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
         mainButton(t('تسجيل الدخول', 'Log in'), busy ? null : login),
-        OutlinedButton(onPressed: () => open(const RegisterPage()), child: const Text(t('إنشاء حساب', 'Create account'))),
-        TextButton(onPressed: () => open(const ResetPage()), child: const Text(t('نسيت كلمة السر', 'Forgot password'))),
+        OutlinedButton(onPressed: () => open(const RegisterPage()), child: Text(t('إنشاء حساب', 'Create account'))),
+        TextButton(onPressed: () => open(const ResetPage()), child: Text(t('نسيت كلمة السر', 'Forgot password'))),
       ]);
 }
 
@@ -354,7 +354,7 @@ class _RegisterPageState extends State<RegisterPage> {
             if (picked != null && mounted) setState(() => photo = picked);
           },
           icon: const Icon(Icons.photo_camera_outlined),
-          label: const Text(t('اختار صورة (اختياري)', 'Choose a photo (optional)')),
+          label: Text(t('اختار صورة (اختياري)', 'Choose a photo (optional)')),
         ),
         field(name, t('الاسم الأول', 'First name')),
         field(username, t('اسم المستخدم (username)', 'Username')),
@@ -438,8 +438,8 @@ class _VerifyPageState extends State<VerifyPage> {
             textAlign: TextAlign.center),
         if (message != null) Text(message!, textAlign: TextAlign.center),
         mainButton(t('أكدت، تابع', 'Confirmed, continue'), check),
-        OutlinedButton(onPressed: resend, child: const Text(t('ابعت الرابط مرة تانية', 'Send the link again'))),
-        TextButton(onPressed: () => auth.signOut(), child: const Text(t('خروج', 'Sign out'))),
+        OutlinedButton(onPressed: resend, child: Text(t('ابعت الرابط مرة تانية', 'Send the link again'))),
+        TextButton(onPressed: () => auth.signOut(), child: Text(t('خروج', 'Sign out'))),
       ]);
 }
 
@@ -492,7 +492,7 @@ class _ProfilePageState extends State<ProfilePage> {
         field(username, 'username'),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
         mainButton(t('حفظ', 'Save'), save),
-        TextButton(onPressed: () => auth.signOut(), child: const Text(t('خروج', 'Sign out'))),
+        TextButton(onPressed: () => auth.signOut(), child: Text(t('خروج', 'Sign out'))),
       ]);
 }
 
@@ -690,7 +690,7 @@ class _UserTileState extends State<UserTile> {
               leading: avatar(user?['photo'], 22),
               title: Text(name),
               subtitle: Text(
-                  '@${user?['username'] ?? ''}${isOnline(user) ? '  🟢 متصل' : ''}'),
+                  '@${user?['username'] ?? ''}${isOnline(user) ? '  🟢 ${t('متصل', 'Online')}' : ''}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: widget.actions),
               onTap: widget.onTap == null ? null : () => widget.onTap!(name),
             ),
@@ -726,13 +726,13 @@ Future<void> purgeOld(String pair) async {
 Future<void> deleteConversation(BuildContext context, String pair, String me) async {
   final choice = await showDialog<String>(
     context: context,
-    builder: (dialog) => SimpleDialog(title: const Text(t('حذف المحادثة', 'Delete the conversation')), children: [
+    builder: (dialog) => SimpleDialog(title: Text(t('حذف المحادثة', 'Delete the conversation')), children: [
       SimpleDialogOption(
-          onPressed: () => Navigator.pop(dialog, 'mine'), child: const Text(t('حذف لدي', 'Delete for me'))),
+          onPressed: () => Navigator.pop(dialog, 'mine'), child: Text(t('حذف لدي', 'Delete for me'))),
       SimpleDialogOption(
           onPressed: () => Navigator.pop(dialog, 'both'),
-          child: const Text(t('حذف لدى الطرفين (رسائلي ورسائله)', 'Delete for both (my messages and theirs)'))),
-      SimpleDialogOption(onPressed: () => Navigator.pop(dialog), child: const Text(t('إلغاء', 'Cancel'))),
+          child: Text(t('حذف لدى الطرفين (رسائلي ورسائله)', 'Delete for both (my messages and theirs)'))),
+      SimpleDialogOption(onPressed: () => Navigator.pop(dialog), child: Text(t('إلغاء', 'Cancel'))),
     ]),
   );
   if (choice == null) return;
@@ -782,21 +782,21 @@ class ChatsTab extends StatelessWidget {
           onPressed: openFriends,
           child: const Icon(Icons.add)),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: [
-        const Text(t('المحادثات', 'Chats'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+        Text(t('المحادثات', 'Chats'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         if (requests > 0)
           Card(
             color: card,
             child: ListTile(
               leading: const Icon(Icons.person_add, color: moon),
-              title: Text('عندك $requests طلب صداقة'),
+              title: Text(t('عندك $requests طلب صداقة', 'You have $requests friend request(s)')),
               onTap: openFriends,
             ),
           ),
         for (final l in friends)
           ConversationTile(key: ValueKey(l.id), pair: l.id, me: uid, other: l.other(uid)),
         const SizedBox(height: 16),
-        const Text(t('اضغط + لتبدأ محادثة. الرسائل بتنحذف بعد 24 ساعة.', 'Tap + to start a conversation. Messages are deleted after 24 hours.'),
+        Text(t('اضغط + لتبدأ محادثة. الرسائل بتنحذف بعد 24 ساعة.', 'Tap + to start a conversation. Messages are deleted after 24 hours.'),
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
       ]),
     );
@@ -837,9 +837,9 @@ class _ConversationTileState extends State<ConversationTile> {
           if (shown.isEmpty) return const SizedBox.shrink();
           final m = shown.first;
           final preview = m['image'] != null
-              ? '📷 صورة'
+              ? t('📷 صورة', '📷 Photo')
               : m['audio'] != null
-                  ? '🎙️ رسالة صوتية'
+                  ? t('🎙️ رسالة صوتية', '🎙️ Voice message')
                   : '${m['text'] ?? ''}';
           return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
             stream: user,
@@ -886,7 +886,7 @@ class _FriendsPageState extends State<FriendsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(backgroundColor: night, title: const Text(t('أصدقائي', 'My friends'))),
+        appBar: AppBar(backgroundColor: night, title: Text(t('أصدقائي', 'My friends'))),
         body: SafeArea(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: friends,
@@ -995,7 +995,7 @@ class _FriendsTabState extends State<FriendsTab> {
       if (pending.isNotEmpty) head(t('طلبات الصداقة', 'Friend requests')),
       for (final l in pending) request(l),
       head(t('أصدقائي', 'My friends')),
-      if (friends.isEmpty) const Text(t('ما عندك أصدقاء لسا', 'No friends yet')),
+      if (friends.isEmpty) Text(t('ما عندك أصدقاء لسا', 'No friends yet')),
       for (final l in friends)
         UserTile(
           key: ValueKey(l.id),
@@ -1018,7 +1018,7 @@ class _FriendsTabState extends State<FriendsTab> {
               UserTile(key: ValueKey(d.id), uid: d.data()['user'] as String, actions: [
                 TextButton(
                     onPressed: () => run(() => d.reference.delete()),
-                    child: const Text(t('فك الحظر', 'Unblock'))),
+                    child: Text(t('فك الحظر', 'Unblock'))),
               ]),
           ]);
         },
@@ -1050,21 +1050,44 @@ class _ChatPageState extends State<ChatPage> {
     purgeOld(widget.pair);
   }
 
+  // Invite messages carry a 6-char room code; tapping one jumps straight in.
+  Future<void> openInvite(Map<String, dynamic> m) async {
+    final text = '${m['text'] ?? ''}';
+    final match = RegExp(r'[A-Z0-9]{6}').firstMatch(text);
+    if (match == null) return;
+    final code = match.group(0)!;
+    try {
+      final room = await db.doc('codes/$code').get();
+      if (!room.exists || !mounted) return;
+      final me = await db.doc('users/${widget.me}').get();
+      if (!mounted) return;
+      await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => WatchPage(
+                  pair: code,
+                  me: widget.me,
+                  name: code,
+                  myName: '${me.data()?['name'] ?? ''}',
+                  code: true)));
+    } catch (_) {}
+  }
+
   Future<void> edit(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
     var typed = '${doc.data()['text']}';
     final value = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text(t('تعديل الرسالة', 'Edit message')),
+        title: Text(t('تعديل الرسالة', 'Edit message')),
         content: TextFormField(
             initialValue: typed,
             autofocus: true,
             maxLength: 1000,
             onChanged: (v) => typed = v),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text(t('إلغاء', 'Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t('إلغاء', 'Cancel'))),
           TextButton(
-              onPressed: () => Navigator.pop(dialog, typed.trim()), child: const Text(t('حفظ', 'Save'))),
+              onPressed: () => Navigator.pop(dialog, typed.trim()), child: Text(t('حفظ', 'Save'))),
         ],
       ),
     );
@@ -1088,16 +1111,16 @@ class _ChatPageState extends State<ChatPage> {
           if (mine && plain)
             ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: const Text(t('تعديل', 'Edit')),
+                title: Text(t('تعديل', 'Edit')),
                 onTap: () => Navigator.pop(sheet, 'edit')),
           ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text(t('حذف لدي', 'Delete for me')),
+              title: Text(t('حذف لدي', 'Delete for me')),
               onTap: () => Navigator.pop(sheet, 'mine')),
           if (mine)
             ListTile(
                 leading: const Icon(Icons.delete_forever, color: Colors.redAccent),
-                title: const Text(t('حذف لدى الطرفين', 'Delete for both')),
+                title: Text(t('حذف لدى الطرفين', 'Delete for both')),
                 onTap: () => Navigator.pop(sheet, 'both')),
         ]),
       ),
@@ -1162,10 +1185,12 @@ class _ChatPageState extends State<ChatPage> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(block ? 'حظر ${widget.name}؟' : 'حذف ${widget.name}؟'),
+        title: Text(block
+            ? '${t('حظر', 'Block')} ${widget.name}؟'
+            : '${t('حذف', 'Remove')} ${widget.name}؟'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text(t('لا', 'No'))),
-          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text(t('نعم', 'Yes'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t('لا', 'No'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(t('نعم', 'Yes'))),
         ],
       ),
     );
@@ -1192,9 +1217,9 @@ class _ChatPageState extends State<ChatPage> {
       body = Image.memory(base64Decode(image.substring(image.indexOf(',') + 1)),
           gaplessPlayback: true);
     } else if (m['audio'] != null) {
-      body = Text('🎙️ رسالة صوتية (قريباً بالتطبيق)', style: TextStyle(color: color));
+      body = Text(t('🎙️ رسالة صوتية (قريباً بالتطبيق)', '🎙️ Voice message (coming soon)'), style: TextStyle(color: color));
     } else {
-      body = Text('${m['text'] ?? ''}${m['edited'] == true ? '  (معدلة)' : ''}',
+      body = Text('${m['text'] ?? ''}${m['edited'] == true ? '  (${t('معدلة', 'edited')})' : ''}',
           style: TextStyle(color: color, fontSize: 16));
     }
     return Align(
@@ -1235,7 +1260,9 @@ class _ChatPageState extends State<ChatPage> {
                   padding: const EdgeInsets.all(12),
                   itemCount: docs.length,
                   itemBuilder: (context, i) => GestureDetector(
-                      onLongPress: () => options(docs[i]), child: bubble(docs[i].data())),
+                      onLongPress: () => options(docs[i]),
+                      onTap: () => openInvite(docs[i].data()),
+                      child: bubble(docs[i].data())),
                 );
               },
             ),
@@ -1249,7 +1276,7 @@ class _ChatPageState extends State<ChatPage> {
                   controller: text,
                   maxLength: 1000,
                   onSubmitted: (_) => sendText(),
-                  decoration: const InputDecoration(hintText: t('اكتب رسالة', 'Type a message'), counterText: ''),
+                  decoration: InputDecoration(hintText: t('اكتب رسالة', 'Type a message'), counterText: ''),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1309,11 +1336,11 @@ class _SettingsTabState extends State<SettingsTab> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text(t('حذف الكاش؟', 'Clear the cache?')),
-        content: const Text(t('بتنمسح النسخ المؤقتة والأفلام يلي نزّلها التطبيق. فيديوهاتك ما بتنمسح.', 'The temporary copies and films downloaded by the app will be cleared. Your own videos are not touched.')),
+        title: Text(t('حذف الكاش؟', 'Clear the cache?')),
+        content: Text(t('بتنمسح النسخ المؤقتة والأفلام يلي نزّلها التطبيق. فيديوهاتك ما بتنمسح.', 'The temporary copies and films downloaded by the app will be cleared. Your own videos are not touched.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text(t('لا', 'No'))),
-          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text(t('احذف', 'Delete'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t('لا', 'No'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(t('احذف', 'Delete'))),
         ],
       ),
     );
@@ -1396,6 +1423,80 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late String photo = '${widget.profile['photo'] ?? ''}';
   String? error;
   bool busy = false;
+  bool busyEmail = false;
+
+  // Changing the account's sign-in email needs the current password, and
+  // Firebase only applies it once the new address confirms a link it sends.
+  Future<void> changeEmail() async {
+    final user = auth.currentUser;
+    if (user?.email == null) return;
+    final emailField = TextEditingController();
+    final passField = TextEditingController();
+    String? dialogError;
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, setDialog) => AlertDialog(
+          title: Text(t('تغيير الإيميل', 'Change email')),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: emailField,
+              textDirection: TextDirection.ltr,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(labelText: t('الإيميل الجديد', 'New email')),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: passField,
+              obscureText: true,
+              decoration:
+                  InputDecoration(labelText: t('كلمة المرور الحالية', 'Current password')),
+            ),
+            if (dialogError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(dialogError!, style: const TextStyle(color: Colors.redAccent)),
+              ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog), child: Text(t('إلغاء', 'Cancel'))),
+            TextButton(
+              onPressed: () async {
+                if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(emailField.text.trim()) ||
+                    passField.text.isEmpty) {
+                  setDialog(() => dialogError =
+                      t('حط إيميل صحيح وكلمة المرور', 'Enter a valid email and your password'));
+                  return;
+                }
+                Navigator.pop(dialog, emailField.text.trim());
+              },
+              child: Text(t('تأكيد', 'Confirm')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (typed == null || !mounted) return;
+    setState(() => busyEmail = true);
+    try {
+      await user!.reauthenticateWithCredential(
+          EmailAuthProvider.credential(email: user.email!, password: passField.text));
+      await user.verifyBeforeUpdateEmail(typed);
+      if (mounted) {
+        say(
+            context,
+            t('بعتنالك رابط تأكيد على الإيميل الجديد. أكده حتى يتغير.',
+                'A confirmation link was sent to the new email. Confirm it to apply the change.'));
+      }
+    } catch (_) {
+      if (mounted) {
+        say(context,
+            t('ما زبط تغيير الإيميل. تأكد من كلمة المرور والإيميل', 'Could not change the email. Check the password and the email'));
+      }
+    }
+    if (mounted) setState(() => busyEmail = false);
+  }
 
   Future<void> save() async {
     final user = username.text.trim().toLowerCase();
@@ -1449,7 +1550,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             if (picked != null && mounted) setState(() => photo = picked);
           },
           icon: const Icon(Icons.photo_camera_outlined),
-          label: const Text(t('تغيير الصورة', 'Change photo')),
+          label: Text(t('تغيير الصورة', 'Change photo')),
         ),
         field(name, t('الاسم الشخصي', 'Full name')),
         field(username, t('اسم المستخدم', 'Username')),
@@ -1458,8 +1559,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
           child: Row(children: [
             const Icon(Icons.email_outlined, size: 18, color: Colors.white54),
             const SizedBox(width: 8),
-            Text('${auth.currentUser?.email ?? ''}',
-                style: const TextStyle(color: Colors.white54)),
+            Expanded(
+              child: Text('${auth.currentUser?.email ?? ''}',
+                  style: const TextStyle(color: Colors.white54)),
+            ),
+            TextButton(
+                onPressed: busyEmail ? null : changeEmail,
+                child: Text(t('تغيير', 'Change'))),
           ]),
         ),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
@@ -1528,6 +1634,6 @@ class _PasswordPageState extends State<PasswordPage> {
         field(again, t('تأكيد كلمة المرور الجديدة', 'Confirm new password'), error: againError, secret: true),
         if (message != null) Text(message!, textAlign: TextAlign.center),
         mainButton(t('تغيير', 'Change'), busy ? null : change),
-        TextButton(onPressed: forgot, child: const Text(t('نسيت كلمة المرور؟ ابعتلي رابط', 'Forgot the password? Send me a link'))),
+        TextButton(onPressed: forgot, child: Text(t('نسيت كلمة المرور؟ ابعتلي رابط', 'Forgot the password? Send me a link'))),
       ]);
 }
